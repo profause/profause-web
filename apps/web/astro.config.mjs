@@ -41,16 +41,26 @@ export default defineConfig({
     // hand-kept route list that drifts the first time a route is added (P2-08). The
     // `404` route is excluded by the integration.
     //
-    // `/admin` is excluded as well, and not as a matter of taste: `public/robots.txt`
-    // disallows it because the dashboard is not content, and a sitemap is a list of
-    // pages the crawler is invited to index. Listing a page the same file forbids is
-    // two instructions that contradict each other — the sitemap wins in practice,
-    // because it is the one a crawler acts on. `scripts/verify/build.mjs` reads the
-    // `Disallow:` lines out of the built `robots.txt` and fails if any sitemap entry
-    // starts with one, so a route added later with a `Disallow` line cannot silently
-    // reappear here.
+    // The rule for the two clauses below is a property of the page, not a taste:
+    // **a page that says `noindex` must not be invited by the sitemap**, because a
+    // sitemap entry and a `noindex` are two instructions to the same crawler and the
+    // site does not get to choose which one it resolves. So `/search` is excluded here
+    // while it carries `robots="noindex, follow"`, and `/admin` is excluded here because
+    // it will carry `robots="noindex, nofollow"` (F21); until that lands it is a
+    // dashboard with no meta, excluded because `public/robots.txt` disallows it.
+    //
+    // Either way the exclusion is checked rather than trusted: `scripts/verify/build.mjs`
+    // reads each built page's robots meta and the `Disallow:` lines out of the built
+    // `robots.txt`, and fails if a page carrying `noindex` is listed here *or* is
+    // disallowed there (a disallowed page is never fetched, so its meta is never read —
+    // the one combination worse than either instruction alone). It also fails if a page
+    // with no meta is missing from the sitemap, so deleting a clause below cannot go
+    // unnoticed.
     sitemap({
-      filter: (page) => !page.endsWith('/404') && !new URL(page).pathname.startsWith('/admin'),
+      filter: (page) => {
+        const { pathname } = new URL(page);
+        return !page.endsWith('/404') && pathname !== '/search' && !pathname.startsWith('/admin');
+      },
     }),
   ],
   markdown: {
