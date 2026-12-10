@@ -33,6 +33,10 @@ Gate to Phase 2: all nine tasks accepted and `npm run verify` green on the branc
 
 Audit (2026-12-10): all nine tasks accepted by independent review; six findings fixed on the branch before merge — F1 `build.format: 'directory'` so `Astro.url` is the served URL (ADR-005), F2 `http(s)`-only URL fields, F3 deploy-test externals assertion that cannot fail open, F4 `.gitignore` for `.firebaserc`/service-account files, F5 README wording about inlining, F6 `keyof` parity between the parsed and published shapes. Deferred to their phases: `site` + canonicals (P2-08), render-time href hardening (P2-07), news invariants (P5-03/P5-06). The `firebase functions:list` half of P1-07 is justification-accepted — no authenticated project exists yet. Follow-up from reviewing the tooling commits: F7 reaches `.astro` frontmatter with the core ESLint rules and scopes the plugin's `astro/*` rules to `.astro` files. Known, not a defect: `@astrojs/compiler-rs` is in the tree at two versions (`0.6.0` under `astro`, `0.5.3` nested under the Astro lint/format plugins) — not dedupable while the ranges disagree, worth a glance at Phase 6 deploy time.
 
+**Merged** into `main` @ `4e644f5` (2026-12-10), branch `feat/phase1-foundation` @ `4d6e8de`. Eleven more fixes landed after the first report, all of the same shape — a rule that answered "nothing wrong" when it could not see the thing it was checking. F8 pins the esbuild externals from both sides (`externals` must equal `runtimeDeps` ∪ `RUNTIME_PROVIDED`); F9 applies the registry-range rule to every dependency field, closing a `file:` specifier in `devDependencies`; F10 makes the failure message state the pinning policy rather than mislabelling valid npm syntax; F11 and F12 read the externals through comments instead of off them (line, inline-block and multi-line-block shapes all fail a comment-substituted array). One boundary remains and is documented in the test: a *string literal* containing `external: [...]` would still be read as config. Post-merge gate on `main`: `npm ci` 4.7 s, `npm run verify` 9.2 s, exit 0, 35 + 15 + 22.
+
+The lesson worth keeping: every one of F1–F12 looked green before it was probed, and a green run on an unparsed file, an unmatched regex or a stale `dist` is indistinguishable from a correct one. Each fix therefore shipped with the negative control that turns its silence into a failure.
+
 **P1-01 Monorepo scaffold**
 Create npm workspaces `apps/*`, `packages/*`; `apps/web`, `apps/functions`, `packages/shared`; root `tsconfig.base.json` (strict), `.gitignore` (node_modules, dist, .env*, .astro, .cache, lib, coverage), `.nvmrc`, `engines`, root scripts that fan out to workspaces.
 *AC:* `npm ci` from a clean clone exits 0; `npm ls -ws --depth 0` lists the three workspaces; no `.env` or secret file is tracked (`git ls-files | grep '\.env'` shows only `.env.example`).
@@ -160,9 +164,9 @@ Remaining work:
 | ID | Owner | State |
 |---|---|---|
 | P0-01…P0-05 | Me | done |
-| P1-01…P1-09 | SWE | audit complete 2026-12-10; F1–F6 fixes in flight, then merge |
-| P2-01…P2-09 | L2 | blocked on P1 gate |
-| P3-01…P3-07 | L3 | blocked on P1 gate |
-| P4-01…P4-07 | L4 | blocked on P1 gate + decisions 1,3 |
+| P1-01…P1-09 | SWE | done — merged `4e644f5` (2026-12-10) |
+| P2-01…P2-09 | L2 | unblocked 2026-12-10, lane not yet dispatched |
+| P3-01…P3-07 | L3 | unblocked 2026-12-10, lane not yet dispatched |
+| P4-01…P4-07 | L4 | ready on code, still needs decisions 1,3 |
 | P5-01…P5-08 | L5 | blocked on P4 contracts |
 | P6-01…P6-08 | L6 | blocked on P1 gate + decisions 1,2 |
