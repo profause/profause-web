@@ -1,8 +1,44 @@
 ---
+/**
+ * Blog index (P2-06). Drafts are filtered before rendering and before sorting, so a
+ * draft has neither a listing entry nor a route (`[slug].astro` filters as well).
+ *
+ * Filtering and ordering are inline pending `src/lib/content/**` (L3, P3-02).
+ */
+import { getCollection } from 'astro:content';
+import ArticleCard from '../../components/ArticleCard.astro';
 import BaseLayout from '../../layouts/BaseLayout.astro';
+
+const articles = (await getCollection('blog'))
+  .filter((entry) => entry.data.draft !== true)
+  .sort((a, b) => b.data.publishedAt.getTime() - a.data.publishedAt.getTime());
 ---
 
-<BaseLayout title="Blog" description="Long-form engineering writing.">
-  <h1 class="text-3xl font-semibold tracking-tight">Blog</h1>
-  <p class="text-ink-muted mt-4 max-w-prose">The article index and article pages land in P2-06.</p>
+<BaseLayout
+  title="Blog"
+  description="Long-form writing on backend, frontend, infrastructure and AI — the problem, the options, the choice and what it cost."
+>
+  <h1 class="text-3xl font-semibold tracking-tight sm:text-4xl">Blog</h1>
+  <p class="text-ink-muted mt-4 max-w-prose text-lg">
+    Notes on problems I have actually hit, written the way I would have wanted to find them.
+  </p>
+
+  {
+    articles.length === 0 ? (
+      <p class="text-ink-muted mt-10 max-w-prose">No articles published yet.</p>
+    ) : (
+      <div class="mt-8 max-w-prose">
+        {articles.map((entry) => (
+          <ArticleCard
+            title={entry.data.title}
+            description={entry.data.description}
+            href={`/blog/${entry.id}`}
+            publishedAt={entry.data.publishedAt}
+            category={entry.data.category}
+            tags={entry.data.tags}
+          />
+        ))}
+      </div>
+    )
+  }
 </BaseLayout>
