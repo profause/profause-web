@@ -63,7 +63,7 @@ describe('the fold both consumers use', () => {
       });
 
       expect(
-        searchIndex(index, b).map((result) => result.href),
+        searchIndex(index, b).results.map((result) => result.href),
         `${what}: a query for ${JSON.stringify(b)} must find the document written ${JSON.stringify(a)} (slug ${slugA} against ${slugB})`,
       ).toEqual(['/blog/twin']);
     }

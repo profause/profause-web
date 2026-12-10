@@ -186,25 +186,47 @@ export interface SearchOptions {
 }
 
 /**
+ * What a query returns: the ranked page a component renders, and how many documents
+ * matched before the limit was applied.
+ *
+ * `total` is returned rather than left derivable, because a combobox has to announce the
+ * size of the answer honestly ("12 matches, showing 10") and the only way to learn it
+ * otherwise is to ask for every result and slice — a duty every caller has to remember.
+ * Both numbers are pinned by tests where the limit binds, which is the only case in
+ * which they differ.
+ */
+export interface SearchResponse {
+  /** Ranked matches, truncated to `limit`. */
+  results: SearchResult[];
+  /** How many documents matched, before `limit`. */
+  total: number;
+}
+
+/**
  * Ranked results for a query. Empty for an empty query — see the module docstring —
  * and empty when nothing matches, which is the caller's cue to show "no results"
  * rather than an empty list with no explanation.
+ *
+ * The limit is validated **before** the query is read, so an invalid `limit` throws even
+ * when the query is empty: a misconfigured caller is a bug whether or not the reader has
+ * typed anything yet, and an early return above the check would turn that throw into a
+ * plausible-looking `{ results: [], total: 0 }`.
  */
 export function searchIndex(
   index: SearchIndex,
   query: string,
   options: SearchOptions = {},
-): SearchResult[] {
+): SearchResponse {
   const { limit = 10 } = options;
   // Rejected rather than quietly emptied, as `itemsForPage` and `relatedPosts` do: a
-  // non-positive or fractional limit is a caller error, and returning `[]` would render
-  // as "no results" instead of as the bug it is.
+  // non-positive or fractional limit is a caller error, and returning an empty response
+  // would render as "no results" instead of as the bug it is.
   if (!Number.isInteger(limit) || limit < 1) {
     throw new Error(`limit must be a positive integer, received ${String(limit)}`);
   }
 
   const terms = tokens(query);
-  if (terms.length === 0) return [];
+  if (terms.length === 0) return { results: [], total: 0 };
 
   const scored: SearchResult[] = [];
   for (const document of index.documents) {
@@ -221,5 +243,7 @@ export function searchIndex(
     return a.href < b.href ? -1 : 1;
   });
 
-  return scored.slice(0, limit);
+  // `total` before the slice: the count the reader is told is the size of the answer,
+  // not the size of the page they happen to be shown.
+  return { results: scored.slice(0, limit), total: scored.length };
 }
