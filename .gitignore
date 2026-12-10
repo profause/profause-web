@@ -1,0 +1,12 @@
+node_modules/
+dist/
+lib/
+.astro/
+.cache/
+coverage/
+.env
+.env.*
+!.env.example
+.DS_Store
+*.local
+.firebase/
