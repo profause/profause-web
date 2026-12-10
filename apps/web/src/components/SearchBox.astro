@@ -153,6 +153,7 @@
 
 <script>
   import { searchIndex, type SearchIndex, type SearchResult } from '../lib/content/search';
+  import { resultCountLabel } from '../lib/search-label';
 
   /** Where the build wrote the index. One fetch per page, and only on this page. */
   const INDEX_URL = '/search-index.json';
@@ -279,24 +280,6 @@
       input.removeAttribute('aria-activedescendant');
     };
 
-    // The announcement carries the true number of matches, and says how many are shown
-    // when the limit binds (F28): `searchIndex` returns `{ results, total }`, so the count
-    // does not have to be inferred from the rendered page — the two differ exactly when a
-    // query matches more than `MAX_RESULTS`, which is the first-keystroke case. The
-    // comparison is `>` and not `>=`: a query matching exactly `MAX_RESULTS` is fully
-    // shown, so it must not be labelled "showing 8".
-    //
-    // The "showing M" branch cannot run against today's content — five documents and a
-    // limit of eight — so it is here deliberately and it starts running when more than
-    // eight documents match one query. Its rows are a unit test of this label rather than
-    // a browser assertion, because a browser row for it could only pass vacuously on the
-    // fixtures that exist.
-    const countLabel = (total: number, shown: number, query: string): string => {
-      const matches = `${total} ${total === 1 ? 'match' : 'matches'}`;
-
-      return total > shown ? `${matches}, showing ${shown}` : `${matches} for “${query}”`;
-    };
-
     const search = async (): Promise<void> => {
       const query = input.value.trim();
       const mine = ++sequence;
@@ -339,7 +322,12 @@
       render(results);
       open();
       root.dataset.searchState = 'results';
-      setStatus(countLabel(response.total, results.length, query), false);
+      // The count is a pure function with its own rows (`src/lib/search-label.ts`): it
+      // announces the true total, says how many are shown when the limit binds, and does
+      // not repeat the query — a count that carries the query changes text on every
+      // keystroke even when the answer has not moved. The binding branch cannot run on
+      // today's content, which is why it is held by unit rows rather than by this page.
+      setStatus(resultCountLabel(response.total, results.length), false);
     };
 
     input.addEventListener('input', () => {

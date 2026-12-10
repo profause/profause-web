@@ -19,10 +19,36 @@
  * `apps/web`; the browser comes from `npx playwright install chromium` (README,
  * "Browser checks").
  */
-/* global document, fetch */
+/* global MutationObserver, document, fetch, window */
+import { registerHooks } from 'node:module';
 import { AxeBuilder } from '@axe-core/playwright';
 import { chromium } from 'playwright';
 import { navigate } from './navigate.mjs';
+
+/**
+ * The two modules the page itself runs, loaded from source so this script can compare the
+ * announcement with the function that produced it instead of with a hardcoded number.
+ *
+ * Node strips the types by itself; what it will not do is resolve `./fold` inside
+ * `search.ts`, because type stripping does not add extensions. The hook fills that in and
+ * changes nothing else. Loaded from `src/`, not from `dist/`: the built chunks are bundled
+ * and export nothing.
+ */
+registerHooks({
+  resolve(specifier, context, next) {
+    try {
+      return next(specifier, context);
+    } catch (error) {
+      if (specifier.startsWith('.') && !/\.[cm]?[jt]s$/.test(specifier)) {
+        return next(`${specifier}.ts`, context);
+      }
+      throw error;
+    }
+  },
+});
+
+const { searchIndex } = await import('../../src/lib/content/search.ts');
+const { resultCountLabel } = await import('../../src/lib/search-label.ts');
 
 const baseUrl = process.argv[2] ?? 'http://127.0.0.1:5050';
 const INDEX_PATH = '/search-index.json';
@@ -203,14 +229,22 @@ await page.waitForFunction(
     rendered.hrefs.slice(0, 3).join(', '),
   );
 
-  // The count is announced, and the announcement carries a number and the query rather
-  // than a bare "results". The wording is deliberately not pinned: F28 changes the number
-  // from the shown count to the true total ("12 matches, showing 10" when the limit
-  // binds), and a check that pinned today's phrasing would fail on the fix rather than on
-  // a regression. The wait is not slack: the announcement is debounced on purpose, so a
-  // read taken the instant the options appear sees an empty region.
-  // Waits for a *number*, not for any text: waiting for "some text" made the check pass on
-  // a placeholder and fail for the wrong reason, which the empty-state control showed.
+  // The announcement is compared with the module's own answer: `total` from the same
+  // `searchIndex` call the island makes, `shown` from what the island actually rendered,
+  // and the expected string from the same `resultCountLabel` it imports. A row that read
+  // a hardcoded count would stay green if the island announced `results.length - 1`; the
+  // control for this row is exactly that mutation.
+  //
+  // On today's five documents the limit never binds, so this row covers the non-binding
+  // case only. The binding case is held by `src/lib/search-label.test.ts`, where it can be
+  // reached — a browser row for it could only pass vacuously.
+  //
+  // The wait is not slack: the announcement is debounced on purpose, so a read taken the
+  // instant the options appear sees an empty region. It waits for a *number*, not for any
+  // text: waiting for "some text" made the check pass on a placeholder and fail for the
+  // wrong reason, which the empty-state control showed.
+  const moduleAnswer = searchIndex(index, query);
+  const expected = resultCountLabel(moduleAnswer.total, rendered.count);
   await page.waitForFunction(
     (selector) => /\d/.test(document.querySelector(selector).textContent ?? ''),
     STATUS,
@@ -221,9 +255,9 @@ await page.waitForFunction(
     STATUS,
   );
   check(
-    'the result count is announced, with a number and the query',
-    /\d/.test(announced) && announced.includes(query),
-    `"${announced}"`,
+    'the announced count is the label for the index total',
+    announced === expected,
+    `"${announced}" vs "${expected}" (total ${moduleAnswer.total}, shown ${rendered.count})`,
   );
 }
 
@@ -362,7 +396,63 @@ let firstHref = null;
   );
 }
 
-// 9. The index is not fetched on any other page.
+// 9. A count that does not change is re-announced in the same words — measured by
+// observing the region, not by reading its final text once.
+{
+  // Three prefixes whose totals are equal, read from the module rather than assumed: a
+  // chain that changed the count would still exercise the region, but it would prove
+  // nothing about re-announcing an unchanged answer. `re`, `rea`, `read` all match five of
+  // the five documents; `readi` drops to two, which is why the chain stops at `read`.
+  const chain = ['re', 'rea', 'read'];
+  const totals = chain.map((prefix) => searchIndex(index, prefix).total);
+  check(
+    'the stability row uses a chain whose match count does not change',
+    new Set(totals).size === 1 && totals[0] > 0,
+    chain.map((prefix, at) => `${prefix}=${totals[at]}`).join(' '),
+  );
+
+  await page.fill(INPUT, chain[0]);
+  await page.waitForFunction(
+    (selector) => /\d/.test(document.querySelector(selector).textContent ?? ''),
+    STATUS,
+    { timeout: 5000 },
+  );
+  const first = await page.evaluate(
+    (selector) => (document.querySelector(selector).textContent ?? '').trim(),
+    STATUS,
+  );
+
+  // Attached after the first query has settled, so what it records is the region's text
+  // after each keystroke of the rest of the chain. A message that embedded the query
+  // records `5 matches for “rea”` and then `5 matches for “read”` here; a count-only
+  // message records `5 matches` twice, which is the point of not embedding it.
+  await page.evaluate((selector) => {
+    const region = document.querySelector(selector);
+    window.__announcements = [];
+    new MutationObserver(() => {
+      window.__announcements.push((region.textContent ?? '').trim());
+    }).observe(region, { childList: true, characterData: true, subtree: true });
+  }, STATUS);
+
+  for (const prefix of chain.slice(1)) {
+    await page.fill(INPUT, prefix);
+    // Longer than `ANNOUNCE_DELAY_MS` (120 ms), so each keystroke's announcement has been
+    // written before the next one is typed.
+    await page.waitForTimeout(400);
+  }
+
+  const announcements = await page.evaluate(() => window.__announcements);
+  const distinct = [...new Set(announcements)];
+  check(
+    'a keystroke that does not change the count re-announces the same words',
+    // At least one mutation, so the observer is proven to be attached to a region the
+    // component writes to; one distinct value, so no keystroke changed the words.
+    announcements.length > 0 && distinct.length === 1 && distinct[0] === first,
+    `${announcements.length} mutation(s), distinct: ${distinct.map((text) => `"${text}"`).join(' ') || 'none'}`,
+  );
+}
+
+// 10. The index is not fetched on any other page.
 {
   const before = indexResponses.length;
   const other = await navigate(page, `${baseUrl}/blog`, { label: 'light /blog' });
@@ -379,7 +469,7 @@ let firstHref = null;
   }
 }
 
-// 10. axe over /search with the listbox open, both schemes.
+// 11. axe over /search with the listbox open, both schemes.
 for (const scheme of ['light', 'dark']) {
   const axeContext = await browser.newContext({ colorScheme: scheme });
   const axePage = await axeContext.newPage();
