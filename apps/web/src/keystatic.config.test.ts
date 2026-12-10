@@ -27,7 +27,8 @@ type CollectionConfig = { schema: Record<string, unknown> };
 
 function collectionFor(name: 'blog' | 'projects'): CollectionConfig {
   const collection = (config.collections as Record<string, CollectionConfig | undefined>)[name];
-  if (collection === undefined) throw new Error(`keystatic.config.ts declares no "${name}" collection`);
+  if (collection === undefined)
+    throw new Error(`keystatic.config.ts declares no "${name}" collection`);
 
   return collection;
 }
@@ -54,7 +55,8 @@ describe('the editor form matches the frontmatter contract', () => {
     it(`keeps the documented exception on the ${row.name} form, so the list cannot go stale`, () => {
       // The guard on the exception list itself: an exception for a key the form no longer
       // has would hide a form-only field from the comparison above.
-      for (const key of FORM_ONLY_KEYS) expect(Object.keys(collectionFor(row.name).schema)).toContain(key);
+      for (const key of FORM_ONLY_KEYS)
+        expect(Object.keys(collectionFor(row.name).schema)).toContain(key);
     });
   }
 });
