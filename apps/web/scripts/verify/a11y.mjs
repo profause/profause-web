@@ -14,6 +14,7 @@
  */
 import { AxeBuilder } from '@axe-core/playwright';
 import { chromium } from 'playwright';
+import { navigate } from './navigate.mjs';
 
 const baseUrl = process.argv[2] ?? 'http://127.0.0.1:5050';
 const routes = process.argv.slice(3);
@@ -28,8 +29,15 @@ for (const scheme of ['light', 'dark']) {
   const context = await browser.newContext({ colorScheme: scheme });
   for (const route of routes) {
     const page = await context.newPage();
-    const response = await page.goto(`${baseUrl}${route}`, { waitUntil: 'load' });
-    const status = response?.status() ?? 0;
+    const nav = await navigate(page, `${baseUrl}${route}`, { label: `${scheme} ${route}` });
+    if (!nav.ok) {
+      // Already printed with the elapsed time and the load average: a route that never
+      // loaded cannot be judged for accessibility, and that is a failure, not a skip.
+      failures += 1;
+      await page.close();
+      continue;
+    }
+    const status = nav.response?.status() ?? 0;
     const results = await new AxeBuilder({ page })
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice'])
       .analyze();

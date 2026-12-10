@@ -17,6 +17,7 @@
  */
 /* global document, getComputedStyle, window */
 import { chromium } from 'playwright';
+import { navigate } from './navigate.mjs';
 
 const baseUrl = process.argv[2] ?? 'http://127.0.0.1:5050';
 const NAV = ['/about', '/projects', '/blog', '/news'];
@@ -44,13 +45,22 @@ const describeFocus = () => {
   };
 };
 
+/** Load the page or end the run: the walkthrough has nothing to measure without it. */
+async function load(page, path, label) {
+  const nav = await navigate(page, `${baseUrl}${path}`, { label });
+  if (!nav.ok) {
+    process.exit(1);
+  }
+  return nav;
+}
+
 const browser = await chromium.launch();
 
 // 1 + 3. Desktop tab order and the skip link.
 {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await context.newPage();
-  await page.goto(`${baseUrl}/`, { waitUntil: 'load' });
+  await load(page, '/', 'keyboard tab order at 1280px');
 
   const order = [];
   for (let index = 0; index < 12; index += 1) {
@@ -81,7 +91,7 @@ const browser = await chromium.launch();
   );
 
   // The skip link must actually move focus into the content.
-  await page.goto(`${baseUrl}/`, { waitUntil: 'load' });
+  await load(page, '/', 'keyboard skip link at 1280px');
   await page.keyboard.press('Tab');
   await page.keyboard.press('Enter');
   const afterSkip = await page.evaluate(() => ({
@@ -102,7 +112,7 @@ const browser = await chromium.launch();
 {
   const context = await browser.newContext({ viewport: { width: 375, height: 800 } });
   const page = await context.newPage();
-  await page.goto(`${baseUrl}/`, { waitUntil: 'load' });
+  await load(page, '/', 'keyboard mobile menu at 375px');
 
   const desktopNavHidden = await page.evaluate(() => {
     const nav = document.querySelector('header nav');

@@ -23,6 +23,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { navigate } from './navigate.mjs';
 
 const baseUrl = process.argv[2] ?? 'http://127.0.0.1:5050';
 /** A second route that exists in the build, to prove the choice survives navigation. */
@@ -67,7 +68,15 @@ const probe = ([metaSelector]) => ({
 
 async function open(context, path) {
   const page = await context.newPage();
-  await page.goto(`${baseUrl}${path}`, { waitUntil: 'domcontentloaded' });
+  const nav = await navigate(page, `${baseUrl}${path}`, {
+    label: `theme ${path}`,
+    waitUntil: 'domcontentloaded',
+  });
+  if (!nav.ok) {
+    // The scheme cannot be read from a page that never loaded, and the diagnosis is
+    // already on stdout; ending here keeps the failure about the machine.
+    process.exit(1);
+  }
   return page;
 }
 
@@ -106,13 +115,25 @@ for (const systemScheme of ['light', 'dark']) {
   check('reload: rendered scheme', schemeOf(afterReload.canvas), 'dark');
   check('reload: still stored', afterReload.stored, 'dark');
 
-  await page.goto(`${baseUrl}${otherRoute}`, { waitUntil: 'domcontentloaded' });
+  const moved = await navigate(page, `${baseUrl}${otherRoute}`, {
+    label: `theme navigation to ${otherRoute}`,
+    waitUntil: 'domcontentloaded',
+  });
+  if (!moved.ok) {
+    process.exit(1);
+  }
   const afterRoute = await page.evaluate(probe, [META]);
   check(`navigation to ${otherRoute}: meta already applied`, afterRoute.meta, 'dark');
   check(`navigation to ${otherRoute}: rendered scheme`, schemeOf(afterRoute.canvas), 'dark');
 
   // 4. Undo: the target equals the system preference → the stored value is cleared.
-  await page.goto(`${baseUrl}/`, { waitUntil: 'domcontentloaded' });
+  const back = await navigate(page, `${baseUrl}/`, {
+    label: 'theme navigation back to /',
+    waitUntil: 'domcontentloaded',
+  });
+  if (!back.ok) {
+    process.exit(1);
+  }
   await page.getByRole('button', { name: /switch to light theme/i }).click();
   const afterUndo = await page.evaluate(probe, [META]);
   check('undo: meta back to system', afterUndo.meta, 'light dark');

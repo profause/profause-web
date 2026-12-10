@@ -14,6 +14,7 @@
 /* global document, getComputedStyle, window -- the measurement callback runs in the browser. */
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
+import { navigate } from './navigate.mjs';
 
 const baseUrl = process.argv[2] ?? 'http://127.0.0.1:5050';
 const outDir = process.argv[3] ?? '/tmp/profause-responsive';
@@ -36,7 +37,14 @@ for (const width of WIDTHS) {
   });
   for (const route of routes) {
     const page = await context.newPage();
-    await page.goto(`${baseUrl}${route}`, { waitUntil: 'load' });
+    const nav = await navigate(page, `${baseUrl}${route}`, { label: `${width}px ${route}` });
+    if (!nav.ok) {
+      // The diagnosis is already printed, with the elapsed time and the load average
+      // ahead of the route name: this is a failed route, not a failed layout.
+      failures += 1;
+      await page.close();
+      continue;
+    }
 
     const measurement = await page.evaluate(() => {
       const viewport = window.innerWidth;
@@ -102,7 +110,9 @@ for (const width of WIDTHS) {
 await browser.close();
 console.log(`\nscreenshots: ${outDir}`);
 if (failures > 0) {
-  console.log(`${failures} width/route combination(s) overflow horizontally`);
+  console.log(
+    `${failures} width/route combination(s) failed (overflow, or a route that never loaded)`,
+  );
   process.exitCode = 1;
 } else {
   console.log('no horizontal overflow at any tested width');
