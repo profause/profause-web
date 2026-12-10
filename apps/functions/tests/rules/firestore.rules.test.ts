@@ -12,26 +12,21 @@ import {
   where,
 } from 'firebase/firestore';
 import { expectDenied, startTestEnvironment } from './test-environment';
-import {
-  ADMIN_CLAIMS,
-  ADMIN_UID,
-  OTHER_ADMIN_EMAIL,
-  OTHER_ADMIN_UID,
-  READER_CLAIMS,
-  USER_EMAIL,
-  USER_UID,
-  newsItemFixture,
-  reviewEventFixture,
-  sourceFixture,
-} from './fixtures';
+import { newsItemFixture, reviewEventFixture, sourceFixture } from './fixtures';
 
 /**
- * firestore.rules — P4-04 (docs/BACKLOG.md).
+ * firestore.rules — P4R-02 (ADR-006: no authentication).
  *
- * Every denial below is paired with a same-shaped request that an authorized token
- * makes successfully, so a rule that answers "deny" because of a typo, a missing
- * document or a broken harness cannot pass as a working negative test. Each denial
- * also asserts the reason (`permission-denied`), not just that a promise rejected.
+ * Every request below is made **without an auth context**: there is no user, no token,
+ * no claim and nothing to mint. A denial does not need an unauthenticated *client* to
+ * mean anything — it needs a request that would succeed if the rule were wrong, which is
+ * why each denial is paired with the same read on the public surface succeeding, and why
+ * the mutation controls in the P4R-02 report flip `if false` to `if true` and drop the
+ * published filter rather than restating the assertions.
+ *
+ * One describe block mints a token on purpose, to show it changes nothing: authorization
+ * was removed from the system, so a leftover `admin: true` claim must not restore data
+ * that a stranger cannot read or a write that a stranger cannot make.
  *
  * Run with:
  *   firebase emulators:exec --only firestore 'npm -w apps/functions run test:rules'
@@ -40,6 +35,7 @@ import {
 const PUBLISHED_ID = 'news-published-1';
 const PENDING_ID = 'news-pending-1';
 const APPROVED_ID = 'news-approved-1';
+const REJECTED_ID = 'news-rejected-1';
 const SOURCE_ON_ID = 'src-astro';
 const SOURCE_OFF_ID = 'src-retired';
 const EVENT_ID = 'event-0001';
@@ -52,6 +48,11 @@ function environment(): RulesTestEnvironment {
     throw new Error('the emulator test environment was not started');
   }
   return testEnv;
+}
+
+/** A client with no credential of any kind. */
+function publicDb() {
+  return environment().unauthenticatedContext().firestore();
 }
 
 function codeOf(error: unknown): string {
@@ -75,7 +76,8 @@ afterAll(async () => {
 beforeEach(async () => {
   await environment().clearFirestore();
   // Seeded with rules disabled: the fixture set is the starting state, not a subject
-  // of the rules themselves.
+  // of the rules themselves. This is the Admin SDK's vantage point — the only writer
+  // left in the system (ingestion, `tools/editorial`, the Console).
   await environment().withSecurityRulesDisabled(async (context) => {
     const db = context.firestore();
     await setDoc(
@@ -87,6 +89,10 @@ beforeEach(async () => {
       doc(db, 'news', APPROVED_ID),
       newsItemFixture({ id: APPROVED_ID, status: 'approved' }),
     );
+    await setDoc(
+      doc(db, 'news', REJECTED_ID),
+      newsItemFixture({ id: REJECTED_ID, status: 'rejected' }),
+    );
     await setDoc(doc(db, 'sources', SOURCE_ON_ID), sourceFixture({ id: SOURCE_ON_ID }));
     await setDoc(
       doc(db, 'sources', SOURCE_OFF_ID),
@@ -97,315 +103,169 @@ beforeEach(async () => {
   });
 });
 
-describe('unauthenticated public reads', () => {
-  it('may read a published item', async () => {
-    const db = environment().unauthenticatedContext().firestore();
+describe('an anonymous client reads only what is published', () => {
+  it('reads a published item', async () => {
+    const snapshot = await getDoc(doc(publicDb(), 'news', PUBLISHED_ID));
 
-    await getDoc(doc(db, 'news', PUBLISHED_ID)).then((snapshot) => {
-      expect(snapshot.exists()).toBe(true);
-    });
+    expect(snapshot.exists()).toBe(true);
+    expect(snapshot.data()?.slug).toBe('astro-7-5');
   });
 
-  it('may list published items when the query says so', async () => {
-    const db = environment().unauthenticatedContext().firestore();
-    const published = query(collection(db, 'news'), where('status', '==', 'published'));
+  it('lists published items when the query carries the published filter', async () => {
+    const published = query(collection(publicDb(), 'news'), where('status', '==', 'published'));
 
-    await getDocs(published).then((snapshot) => {
-      expect(snapshot.size).toBe(1);
-    });
+    const snapshot = await getDocs(published);
+
+    expect(snapshot.size).toBe(1);
+    expect(snapshot.docs[0]?.id).toBe(PUBLISHED_ID);
   });
 
-  it('may not read an item that is still pending review', async () => {
-    const db = environment().unauthenticatedContext().firestore();
-
-    await expectPermissionDenied(getDoc(doc(db, 'news', PENDING_ID)));
+  it('is denied an unfiltered list of news: the query could return a draft', async () => {
+    await expectPermissionDenied(getDocs(query(collection(publicDb(), 'news'))));
   });
 
-  it('may not list the collection unfiltered: a query that could return drafts is denied', async () => {
-    const db = environment().unauthenticatedContext().firestore();
-
-    await expectPermissionDenied(getDocs(query(collection(db, 'news'))));
-    // ... while the same query with the published filter above succeeds.
+  it('is denied every item that is not published', async () => {
+    // One row per status, so a rule that only remembered `pending_review` cannot pass.
+    for (const id of [PENDING_ID, APPROVED_ID, REJECTED_ID]) {
+      await expectPermissionDenied(getDoc(doc(publicDb(), 'news', id)));
+    }
   });
 
-  it('may read an enabled source and may not read a disabled one', async () => {
-    const db = environment().unauthenticatedContext().firestore();
-
-    await getDoc(doc(db, 'sources', SOURCE_ON_ID)).then((snapshot) => {
-      expect(snapshot.exists()).toBe(true);
-    });
-    await expectPermissionDenied(getDoc(doc(db, 'sources', SOURCE_OFF_ID)));
-  });
-
-  it('may not read review history', async () => {
-    const db = environment().unauthenticatedContext().firestore();
-
-    await expectPermissionDenied(getDoc(doc(db, 'reviewEvents', EVENT_ID)));
-  });
-
-  it('may not write anything', async () => {
-    const db = environment().unauthenticatedContext().firestore();
-
+  it('is denied a list filtered on a status that is not published', async () => {
     await expectPermissionDenied(
-      setDoc(doc(db, 'news', 'news-new-1'), newsItemFixture({ id: 'news-new-1' })),
+      getDocs(query(collection(publicDb(), 'news'), where('status', '==', 'approved'))),
     );
+  });
+
+  it('reads an enabled source and is denied a disabled one', async () => {
+    const snapshot = await getDoc(doc(publicDb(), 'sources', SOURCE_ON_ID));
+    expect(snapshot.exists()).toBe(true);
+
+    await expectPermissionDenied(getDoc(doc(publicDb(), 'sources', SOURCE_OFF_ID)));
     await expectPermissionDenied(
-      updateDoc(doc(db, 'news', PUBLISHED_ID), { summary: 'edited by the public' }),
+      getDocs(query(collection(publicDb(), 'sources'), where('enabled', '==', false))),
     );
-    await expectPermissionDenied(
-      setDoc(doc(db, 'reviewEvents', 'event-new-1'), reviewEventFixture({ id: 'event-new-1' })),
-    );
+  });
+
+  it('is denied review history, by id and by query', async () => {
+    await expectPermissionDenied(getDoc(doc(publicDb(), 'reviewEvents', EVENT_ID)));
+    await expectPermissionDenied(getDocs(query(collection(publicDb(), 'reviewEvents'))));
   });
 });
 
-describe('a signed-in user without the admin claim', () => {
-  it('gets no data: every collection it may not see is denied', async () => {
-    const db = environment().authenticatedContext(USER_UID, READER_CLAIMS).firestore();
-
-    await expectPermissionDenied(getDoc(doc(db, 'news', PENDING_ID)));
-    await expectPermissionDenied(getDocs(query(collection(db, 'news'))));
-    await expectPermissionDenied(getDoc(doc(db, 'reviewEvents', EVENT_ID)));
-    await expectPermissionDenied(getDocs(query(collection(db, 'reviewEvents'))));
-    await expectPermissionDenied(getDoc(doc(db, 'sources', SOURCE_OFF_ID)));
-    // Signed in changes nothing about the public surface: this is still allowed.
-    await getDoc(doc(db, 'news', PUBLISHED_ID)).then((snapshot) => {
-      expect(snapshot.exists()).toBe(true);
-    });
-  });
-
-  it('may not approve, publish or edit an item', async () => {
-    const db = environment().authenticatedContext(USER_UID, READER_CLAIMS).firestore();
+describe('no client writes anything, with no auth context at all', () => {
+  it('is denied create, update and delete on news', async () => {
+    const db = publicDb();
 
     await expectPermissionDenied(
-      updateDoc(doc(db, 'news', PUBLISHED_ID), { summary: 'self-published by a reader' }),
+      setDoc(doc(db, 'news', 'news-created-1'), newsItemFixture({ id: 'news-created-1' })),
     );
-    await expectPermissionDenied(updateDoc(doc(db, 'news', PENDING_ID), { status: 'approved' }));
     await expectPermissionDenied(
-      updateDoc(doc(db, 'news', PENDING_ID), { status: 'published', slug: 'reader-slug' }),
+      setDoc(
+        doc(db, 'news', 'news-created-2'),
+        newsItemFixture({ id: 'news-created-2', status: 'published', slug: 'direct' }),
+      ),
     );
+    await expectPermissionDenied(
+      updateDoc(doc(db, 'news', PUBLISHED_ID), { summary: 'edited by a stranger' }),
+    );
+    await expectPermissionDenied(
+      updateDoc(doc(db, 'news', PENDING_ID), { status: 'published', slug: 'stranger-slug' }),
+    );
+    await expectPermissionDenied(deleteDoc(doc(db, 'news', PUBLISHED_ID)));
+
+    // The attempt above changed nothing: the published item is still readable and the
+    // draft is still a draft.
+    const published = await getDoc(doc(db, 'news', PUBLISHED_ID));
+    expect(published.exists()).toBe(true);
+    expect(published.data()?.summary).toBeUndefined();
   });
 
-  it('may not write a review event or manage sources', async () => {
-    const db = environment().authenticatedContext(USER_UID, READER_CLAIMS).firestore();
+  it('is denied create, update and delete on sources', async () => {
+    const db = publicDb();
+
+    await expectPermissionDenied(
+      setDoc(
+        doc(db, 'sources', 'src-new'),
+        sourceFixture({ id: 'src-new', name: 'New Feed', feedUrl: 'https://example.test/new.xml' }),
+      ),
+    );
+    await expectPermissionDenied(updateDoc(doc(db, 'sources', SOURCE_ON_ID), { enabled: false }));
+    await expectPermissionDenied(deleteDoc(doc(db, 'sources', SOURCE_ON_ID)));
+
+    const source = await getDoc(doc(db, 'sources', SOURCE_ON_ID));
+    expect(source.data()?.enabled).toBe(true);
+  });
+
+  it('is denied create, update and delete on reviewEvents', async () => {
+    const db = publicDb();
 
     await expectPermissionDenied(
       setDoc(
         doc(db, 'reviewEvents', 'event-forged-1'),
-        reviewEventFixture({
-          id: 'event-forged-1',
-          actorUid: USER_UID,
-          actorEmail: USER_EMAIL,
-        }),
+        reviewEventFixture({ id: 'event-forged-1' }),
       ),
     );
-    await expectPermissionDenied(updateDoc(doc(db, 'sources', SOURCE_ON_ID), { enabled: false }));
-  });
-
-  it('is denied even when the claim is present but not the boolean true', async () => {
-    // A string "true", a numeric 1 and an explicit false all fail the `== true` test:
-    // the claim is a boolean by contract (packages/shared: AdminClaims).
-    for (const claim of ['true', 1, false] as const) {
-      const db = environment().authenticatedContext(USER_UID, { admin: claim }).firestore();
-      await expectPermissionDenied(getDoc(doc(db, 'news', PENDING_ID)));
-    }
-  });
-});
-
-describe('an administrator', () => {
-  it('reads drafts and review history', async () => {
-    const db = environment().authenticatedContext(ADMIN_UID, ADMIN_CLAIMS).firestore();
-
-    await getDoc(doc(db, 'news', PENDING_ID)).then((snapshot) => {
-      expect(snapshot.exists()).toBe(true);
-    });
-    await getDocs(query(collection(db, 'news'))).then((snapshot) => {
-      expect(snapshot.size).toBe(3);
-    });
-    await getDocs(query(collection(db, 'reviewEvents'))).then((snapshot) => {
-      expect(snapshot.size).toBe(1);
-    });
-    await getDoc(doc(db, 'sources', SOURCE_OFF_ID)).then((snapshot) => {
-      expect(snapshot.exists()).toBe(true);
-    });
-  });
-
-  it('publishes an approved item by adding the slug', async () => {
-    const db = environment().authenticatedContext(ADMIN_UID, ADMIN_CLAIMS).firestore();
-
-    await updateDoc(doc(db, 'news', APPROVED_ID), {
-      status: 'published',
-      slug: 'astro-7-5-runtime',
-      reviewedBy: ADMIN_UID,
-      reviewedAt: '2026-12-10T09:00:00Z',
-    }).then(async () => {
-      const snapshot = await getDoc(doc(db, 'news', APPROVED_ID));
-      expect(snapshot.data()?.status).toBe('published');
-    });
-  });
-
-  it('may not publish without a slug (invariant 3)', async () => {
-    const db = environment().authenticatedContext(ADMIN_UID, ADMIN_CLAIMS).firestore();
-
-    await expectPermissionDenied(updateDoc(doc(db, 'news', APPROVED_ID), { status: 'published' }));
-    await expectPermissionDenied(
-      updateDoc(doc(db, 'news', APPROVED_ID), { status: 'published', slug: '' }),
-    );
-  });
-
-  it('may not rewrite the dedupe key (invariant 1)', async () => {
-    const db = environment().authenticatedContext(ADMIN_UID, ADMIN_CLAIMS).firestore();
-
-    await expectPermissionDenied(
-      updateDoc(doc(db, 'news', PENDING_ID), { canonicalUrl: 'https://example.test/other' }),
-    );
-    await expectPermissionDenied(
-      updateDoc(doc(db, 'news', PENDING_ID), { fingerprint: 'e'.repeat(64) }),
-    );
-    // Editing what the editor owns stays allowed.
-    await updateDoc(doc(db, 'news', PENDING_ID), {
-      summary: 'Editor-written summary.',
-      category: 'backend',
-    });
-  });
-
-  it('may not attribute a review to another administrator', async () => {
-    const db = environment().authenticatedContext(ADMIN_UID, ADMIN_CLAIMS).firestore();
-
-    await expectPermissionDenied(
-      updateDoc(doc(db, 'news', PENDING_ID), { reviewedBy: OTHER_ADMIN_UID }),
-    );
-  });
-
-  it('creates new items as pending_review only, with an id that matches the document', async () => {
-    const db = environment().authenticatedContext(ADMIN_UID, ADMIN_CLAIMS).firestore();
-
-    await setDoc(
-      doc(db, 'news', 'news-from-dashboard-1'),
-      newsItemFixture({ id: 'news-from-dashboard-1' }),
-    ).then(async () => {
-      const snapshot = await getDoc(doc(db, 'news', 'news-from-dashboard-1'));
-      expect(snapshot.data()?.status).toBe('pending_review');
-    });
-
-    // A client may not create an item that is already published (invariant 2), and may
-    // not create a document whose id field disagrees with its path.
-    await expectPermissionDenied(
-      setDoc(
-        doc(db, 'news', 'news-direct-publish-1'),
-        newsItemFixture({ id: 'news-direct-publish-1', status: 'published', slug: 'direct' }),
-      ),
-    );
-    await expectPermissionDenied(
-      setDoc(doc(db, 'news', 'news-mismatched-1'), newsItemFixture({ id: 'some-other-id' })),
-    );
-  });
-
-  it('may not delete an item or its review history', async () => {
-    const db = environment().authenticatedContext(ADMIN_UID, ADMIN_CLAIMS).firestore();
-
-    await expectPermissionDenied(deleteDoc(doc(db, 'news', PENDING_ID)));
-    await expectPermissionDenied(deleteDoc(doc(db, 'reviewEvents', EVENT_ID)));
-    // The item is still there after the denial.
-    await getDoc(doc(db, 'news', PENDING_ID)).then((snapshot) => {
-      expect(snapshot.exists()).toBe(true);
-    });
-  });
-});
-
-describe('reviewEvents are append-only (invariant 4)', () => {
-  it('lets an administrator append an event about their own action', async () => {
-    const db = environment().authenticatedContext(ADMIN_UID, ADMIN_CLAIMS).firestore();
-
-    await setDoc(
-      doc(db, 'reviewEvents', 'event-0002'),
-      reviewEventFixture({ id: 'event-0002', newsItemId: PENDING_ID, action: 'publish' }),
-    ).then(async () => {
-      const snapshot = await getDoc(doc(db, 'reviewEvents', 'event-0002'));
-      expect(snapshot.data()?.action).toBe('publish');
-    });
-  });
-
-  it('rejects an event attributed to another administrator', async () => {
-    const db = environment().authenticatedContext(ADMIN_UID, ADMIN_CLAIMS).firestore();
-
-    await expectPermissionDenied(
-      setDoc(
-        doc(db, 'reviewEvents', 'event-forged-2'),
-        reviewEventFixture({ id: 'event-forged-2', actorUid: OTHER_ADMIN_UID }),
-      ),
-    );
-    await expectPermissionDenied(
-      setDoc(
-        doc(db, 'reviewEvents', 'event-forged-3'),
-        reviewEventFixture({ id: 'event-forged-3', actorEmail: OTHER_ADMIN_EMAIL }),
-      ),
-    );
-  });
-
-  it('rejects an unknown action and a mismatched document id', async () => {
-    const db = environment().authenticatedContext(ADMIN_UID, ADMIN_CLAIMS).firestore();
-
-    await expectPermissionDenied(
-      setDoc(doc(db, 'reviewEvents', 'event-bad-action'), {
-        ...reviewEventFixture({ id: 'event-bad-action' }),
-        action: 'archive',
-      }),
-    );
-    await expectPermissionDenied(
-      setDoc(doc(db, 'reviewEvents', 'event-wrong-id'), reviewEventFixture({ id: 'event-other' })),
-    );
-  });
-
-  it('rejects any update or delete afterwards', async () => {
-    const db = environment().authenticatedContext(ADMIN_UID, ADMIN_CLAIMS).firestore();
-
     await expectPermissionDenied(
       updateDoc(doc(db, 'reviewEvents', EVENT_ID), { note: 'rewritten' }),
     );
     await expectPermissionDenied(deleteDoc(doc(db, 'reviewEvents', EVENT_ID)));
-    await getDoc(doc(db, 'reviewEvents', EVENT_ID)).then((snapshot) => {
-      expect(snapshot.data()?.note).toBeUndefined();
-    });
   });
-});
 
-describe('sources', () => {
-  it('are managed by administrators, with an http(s) feed url', async () => {
-    const db = environment().authenticatedContext(ADMIN_UID, ADMIN_CLAIMS).firestore();
-
-    await setDoc(
-      doc(db, 'sources', 'src-new'),
-      sourceFixture({ id: 'src-new', name: 'New Feed', feedUrl: 'https://example.test/new.xml' }),
-    ).then(async () => {
-      const snapshot = await getDoc(doc(db, 'sources', 'src-new'));
-      expect(snapshot.data()?.name).toBe('New Feed');
-    });
-
-    // Not built through sourceFixture: newsSourceSchema rejects this url, so the object
-    // below is what a compromised client would send, not something the contract allows.
-    // The rule is the second line of defence for the same requirement (docs/ARCHITECTURE.md §5).
-    await expectPermissionDenied(
-      setDoc(doc(db, 'sources', 'src-bad-url'), {
-        id: 'src-bad-url',
-        name: 'Bad Feed',
-        feedUrl: 'javascript:alert(1)',
-        enabled: true,
-        categories: ['frontend'],
-      }),
-    );
-    await updateDoc(doc(db, 'sources', SOURCE_ON_ID), { enabled: false }).then(async () => {
-      const snapshot = await getDoc(doc(db, 'sources', SOURCE_ON_ID));
-      expect(snapshot.data()?.enabled).toBe(false);
-    });
-    await expectPermissionDenied(deleteDoc(doc(db, 'sources', SOURCE_ON_ID)));
-  });
-});
-
-describe('the default posture', () => {
-  it('denies a collection the rules know nothing about, even to an administrator', async () => {
-    const db = environment().authenticatedContext(ADMIN_UID, ADMIN_CLAIMS).firestore();
+  it('is denied a collection the rules know nothing about', async () => {
+    const db = publicDb();
 
     await expectPermissionDenied(getDoc(doc(db, 'unrelated', 'doc-1')));
     await expectPermissionDenied(setDoc(doc(db, 'unrelated', 'doc-2'), { note: 'added' }));
   });
+});
+
+describe('a token grants nothing: authorization was removed, not disabled', () => {
+  /**
+   * The claims a token could carry in Phase 4. Both are supplied here so the suite fails
+   * if any of them ever comes back into the rules: the assertion is equality with the
+   * anonymous behaviour, not that a particular claim is refused.
+   */
+  const TOKENS = [
+    { subject: 'a leftover administrator claim', uid: 'uid-admin-0001', claims: { admin: true } },
+    { subject: 'an ordinary signed-in token', uid: 'uid-reader-0001', claims: {} },
+  ] as const;
+
+  for (const { subject, uid, claims } of TOKENS) {
+    describe(subject, () => {
+      it('reads a published item and nothing else', async () => {
+        const db = environment().authenticatedContext(uid, claims).firestore();
+
+        expect((await getDoc(doc(db, 'news', PUBLISHED_ID))).exists()).toBe(true);
+        await expectPermissionDenied(getDoc(doc(db, 'news', PENDING_ID)));
+        await expectPermissionDenied(getDocs(query(collection(db, 'news'))));
+        await expectPermissionDenied(getDoc(doc(db, 'reviewEvents', EVENT_ID)));
+        await expectPermissionDenied(getDoc(doc(db, 'sources', SOURCE_OFF_ID)));
+      });
+
+      it('writes nothing', async () => {
+        const db = environment().authenticatedContext(uid, claims).firestore();
+
+        await expectPermissionDenied(
+          setDoc(
+            doc(db, 'news', 'news-from-token-1'),
+            newsItemFixture({ id: 'news-from-token-1' }),
+          ),
+        );
+        await expectPermissionDenied(
+          updateDoc(doc(db, 'news', APPROVED_ID), { status: 'published', slug: 'from-token' }),
+        );
+        await expectPermissionDenied(deleteDoc(doc(db, 'news', APPROVED_ID)));
+        await expectPermissionDenied(
+          setDoc(
+            doc(db, 'reviewEvents', 'event-from-token'),
+            reviewEventFixture({ id: 'event-from-token' }),
+          ),
+        );
+        await expectPermissionDenied(
+          updateDoc(doc(db, 'sources', SOURCE_ON_ID), { enabled: false }),
+        );
+      });
+    });
+  }
 });

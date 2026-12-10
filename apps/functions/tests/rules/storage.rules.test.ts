@@ -1,15 +1,15 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { RulesTestEnvironment } from '@firebase/rules-unit-testing';
 import { expectDenied, startTestEnvironment } from './test-environment';
-import { ADMIN_CLAIMS, READER_CLAIMS, USER_UID, ADMIN_UID } from './fixtures';
 
 /**
- * storage.rules — P4-05.
+ * storage.rules — P4R-02 (ADR-006: no authentication).
  *
- * Covers, in order: an unauthenticated upload, a signed-in non-admin upload, the
- * content-type rule, the 5 MB rule, the path rule, and public read. As in the Firestore
- * suite, every denial asserts `storage/unauthorized` and is paired with a same-shaped
- * upload that a valid administrator makes successfully.
+ * The cover of a news item is public, because the published page serves it. Nothing in
+ * the bucket is writable by a client: the upload happens through `tools/editorial cover`
+ * with the Admin SDK, which is why the fixture below is seeded with the rules disabled
+ * instead of uploading as an administrator. The content-type and size limits that used to
+ * be asserted here moved with the write path (P4R-03), and are asserted there.
  *
  * Run with:
  *   firebase emulators:exec --only firestore,storage 'npm -w apps/functions run test:rules'
@@ -17,6 +17,7 @@ import { ADMIN_CLAIMS, READER_CLAIMS, USER_UID, ADMIN_UID } from './fixtures';
 
 const COVER_PATH = 'news/covers/news-0001/cover.png';
 const OTHER_PATH = 'news/other/cover.png';
+const PRIVATE_PATH = 'private/secret.png';
 
 let testEnv: RulesTestEnvironment | undefined;
 
@@ -34,7 +35,6 @@ async function expectStorageDenied(request: PromiseLike<unknown>): Promise<void>
 }
 
 const IMAGE_BYTES = new Uint8Array(1024);
-const TOO_LARGE_BYTES = new Uint8Array(5 * 1024 * 1024 + 1);
 
 beforeAll(async () => {
   testEnv = await startTestEnvironment({ storage: true });
@@ -46,102 +46,67 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await environment().clearStorage();
+  // Seeded as the Admin SDK would: rules disabled, no credential minted.
+  await environment().withSecurityRulesDisabled(async (context) => {
+    const storage = context.storage();
+    await storage.ref(COVER_PATH).put(IMAGE_BYTES, { contentType: 'image/png' });
+    await storage.ref(PRIVATE_PATH).put(IMAGE_BYTES, { contentType: 'image/png' });
+  });
 });
 
-describe('an unauthenticated client', () => {
-  it('may not upload a cover', async () => {
+describe('an anonymous client', () => {
+  it('reads a cover under news/covers', async () => {
+    const storage = environment().unauthenticatedContext().storage();
+
+    const url = await storage.ref(COVER_PATH).getDownloadURL();
+
+    expect(decodeURIComponent(url)).toContain('news/covers/news-0001/cover.png');
+  });
+
+  it('may not upload, overwrite or delete a cover', async () => {
     const storage = environment().unauthenticatedContext().storage();
 
     await expectStorageDenied(
       storage.ref(COVER_PATH).put(IMAGE_BYTES, { contentType: 'image/png' }),
     );
-  });
-
-  it('may read a cover that an administrator uploaded', async () => {
-    const adminStorage = environment().authenticatedContext(ADMIN_UID, ADMIN_CLAIMS).storage();
-    await adminStorage.ref(COVER_PATH).put(IMAGE_BYTES, { contentType: 'image/png' });
-
-    const publicStorage = environment().unauthenticatedContext().storage();
-    const url = await publicStorage.ref(COVER_PATH).getDownloadURL();
-
-    expect(decodeURIComponent(url)).toContain('news/covers/news-0001/cover.png');
-  });
-});
-
-describe('a signed-in user without the admin claim', () => {
-  it('may not upload, update or delete a cover', async () => {
-    const storage = environment().authenticatedContext(USER_UID, READER_CLAIMS).storage();
-
     await expectStorageDenied(
-      storage.ref(COVER_PATH).put(IMAGE_BYTES, { contentType: 'image/png' }),
-    );
-    await expectStorageDenied(
-      storage.ref(COVER_PATH).put(new Uint8Array(10), { contentType: 'image/png' }),
+      storage.ref('news/covers/news-0002/cover.png').put(IMAGE_BYTES, { contentType: 'image/png' }),
     );
     await expectStorageDenied(storage.ref(COVER_PATH).delete());
-  });
-});
 
-describe('an administrator', () => {
-  it('uploads an image within the limits', async () => {
-    const storage = environment().authenticatedContext(ADMIN_UID, ADMIN_CLAIMS).storage();
-
-    const result = await storage.ref(COVER_PATH).put(IMAGE_BYTES, { contentType: 'image/png' });
-    const metadata = await result;
-
-    expect(metadata.metadata['contentType']).toBe('image/png');
-    expect(Number(metadata.metadata['size'])).toBe(1024);
-  });
-
-  it('may not upload a non-image content type, and may upload any image/* type', async () => {
-    const storage = environment().authenticatedContext(ADMIN_UID, ADMIN_CLAIMS).storage();
-
-    await expectStorageDenied(
-      storage.ref('news/covers/news-0001/cover.html').put(new Uint8Array(64), {
-        contentType: 'text/html',
-      }),
-    );
-    await expectStorageDenied(
-      storage.ref('news/covers/news-0001/cover.pdf').put(new Uint8Array(64), {
-        contentType: 'application/pdf',
-      }),
-    );
-
-    // Positive control: the same upload with an image type succeeds. `image/*` includes
-    // `image/svg+xml`, which is bounded in docs/FIREBASE.md §3 rather than special-cased.
-    const uploaded = await storage
-      .ref('news/covers/news-0001/cover.jpg')
-      .put(new Uint8Array(64), { contentType: 'image/jpeg' });
-    expect(uploaded.metadata['contentType']).toBe('image/jpeg');
-  });
-
-  it('may not upload more than 5 MB', async () => {
-    const storage = environment().authenticatedContext(ADMIN_UID, ADMIN_CLAIMS).storage();
-
-    await expectStorageDenied(
-      storage.ref(COVER_PATH).put(TOO_LARGE_BYTES, { contentType: 'image/png' }),
-    );
+    // The denial left the object alone: it is still there and still readable.
+    const url = await storage.ref(COVER_PATH).getDownloadURL();
+    expect(decodeURIComponent(url)).toContain('news/covers/news-0001/cover.png');
   });
 
   it('may not write outside the cover layout', async () => {
-    const storage = environment().authenticatedContext(ADMIN_UID, ADMIN_CLAIMS).storage();
+    const storage = environment().unauthenticatedContext().storage();
 
     await expectStorageDenied(
       storage.ref(OTHER_PATH).put(IMAGE_BYTES, { contentType: 'image/png' }),
     );
     await expectStorageDenied(
-      storage.ref('private/secret.png').put(IMAGE_BYTES, { contentType: 'image/png' }),
+      storage.ref(PRIVATE_PATH).put(IMAGE_BYTES, { contentType: 'image/png' }),
     );
-    // Reading there is denied too, so a stray object cannot be served.
-    await expectDenied(storage.ref('private/secret.png').getDownloadURL());
   });
 
-  it('deletes a cover it uploaded', async () => {
-    const storage = environment().authenticatedContext(ADMIN_UID, ADMIN_CLAIMS).storage();
-    await storage.ref(COVER_PATH).put(IMAGE_BYTES, { contentType: 'image/png' });
+  it('may not read outside the cover layout', async () => {
+    const storage = environment().unauthenticatedContext().storage();
 
-    await storage.ref(COVER_PATH).delete();
+    await expectDenied(storage.ref(PRIVATE_PATH).getDownloadURL());
+  });
+});
 
-    await expectDenied(storage.ref(COVER_PATH).getDownloadURL());
+describe('a token grants nothing: authorization was removed, not disabled', () => {
+  it('is denied every write, even with a leftover administrator claim', async () => {
+    const storage = environment().authenticatedContext('uid-admin-0001', { admin: true }).storage();
+
+    await expectStorageDenied(
+      storage.ref(COVER_PATH).put(IMAGE_BYTES, { contentType: 'image/png' }),
+    );
+    await expectStorageDenied(storage.ref(COVER_PATH).delete());
+    // ... while the public read is still the public read.
+    const url = await storage.ref(COVER_PATH).getDownloadURL();
+    expect(decodeURIComponent(url)).toContain('news/covers/news-0001/cover.png');
   });
 });
