@@ -89,8 +89,13 @@ function indexableProse(body: string | undefined): string {
   if (prose.length <= MAX_INDEXED_BODY) return prose;
 
   // Cut at a word boundary, so the last stored token is a word rather than half of one
-  // that would then match nothing.
-  return prose.slice(0, prose.lastIndexOf(' ', MAX_INDEXED_BODY));
+  // that would then match nothing — but only when there is one to cut at. A body with no
+  // space in its first `MAX_INDEXED_BODY` characters (CJK prose, or one long token) has
+  // `lastIndexOf` return -1, and `slice(0, -1)` would store everything but the last
+  // character: the cap would not cap, which is the one case it exists for (F25).
+  const cut = prose.lastIndexOf(' ', MAX_INDEXED_BODY);
+
+  return prose.slice(0, cut > 0 ? cut : MAX_INDEXED_BODY);
 }
 
 /** Published articles, indexed. */

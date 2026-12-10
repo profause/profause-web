@@ -157,6 +157,38 @@ describe('buildSearchIndex', () => {
     expect(searchIndex(capped, 'word1').results.map((result) => result.href)).toEqual(['/blog/long']);
   });
 
+  it('caps a body with no space in it, and keeps its last character (F25)', () => {
+    // `slice(0, prose.lastIndexOf(' ', MAX_INDEXED_BODY))` fails open here: with no space
+    // to cut at, `lastIndexOf` returns -1 and `slice(0, -1)` stores everything but the
+    // final character — measured, 5000 characters in and 4999 stored, over the cap. The
+    // case matters because it is the one the cap exists for: CJK prose has no spaces, and
+    // `reading-time.ts` documents that same shape as a known limit of the word counter.
+    const spaceless = '漢'.repeat(5000);
+    const built = buildSearchIndex({
+      posts: [post('spaceless', { title: 'A long CJK piece' }, spaceless)],
+      projects: [],
+    });
+    const body = built.documents[0]?.body ?? '';
+
+    expect(spaceless.length).toBe(5000);
+    expect(body.length).toBeLessThanOrEqual(MAX_INDEXED_BODY);
+    expect(body.length).toBe(MAX_INDEXED_BODY);
+    // The stored text is a prefix of the source, not the source minus its last character.
+    expect(body).toBe(spaceless.slice(0, MAX_INDEXED_BODY));
+
+    // The word-boundary cut still wins when there is a boundary to use, so the fix did
+    // not turn the cap into a character slice for ordinary prose.
+    const spaced = buildSearchIndex({
+      posts: [post('spaced', { title: 'A long English piece' }, `${'word '.repeat(1200)}tail`)],
+      projects: [],
+    });
+    const spacedBody = spaced.documents[0]?.body ?? '';
+
+    expect(spacedBody.length).toBeLessThanOrEqual(MAX_INDEXED_BODY);
+    expect(spacedBody.endsWith(' ')).toBe(false);
+    expect(spacedBody.endsWith('word')).toBe(true);
+  });
+
   it('is byte-identical for the same entries in a different order', () => {
     // The index is served as a static payload: an unstable order would look like a
     // change to every client on every build.
