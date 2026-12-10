@@ -97,14 +97,21 @@ through Keystatic in local mode (`npm run dev` → `/keystatic`).
 
 ## Firebase
 
-`.firebaserc.example` holds the development project placeholder. Copy it to `.firebaserc` and set
-your own project id; `.gitignore` keeps `.firebaserc`, `*-adminsdk-*.json` and any
-`*service-account*.json` / `*serviceaccount*.json` out of the repository.
+`.firebaserc.example` names the real project (`profause-web`), and so do the emulator commands
+below. Keep it real: an emulator run whose project id resolves to nothing still boots and exits 0,
+so a stale name breaks nothing today and misleads whoever trusts it later. Copy the file to
+`.firebaserc` only to work against a project of your own; `.gitignore` keeps `.firebaserc`,
+`*-adminsdk-*.json` and any `*service-account*.json` / `*serviceaccount*.json` out of the
+repository.
+
+`.env.example` follows the same rule: the project id, auth domain and storage bucket name the real
+project, and only the API key, messaging sender id and app id stay `replace-me` placeholders. The
+keys, their scopes and how each is validated are in `docs/ARCHITECTURE.md` §6.
 
 ```bash
-firebase emulators:start --only firestore --project profause-web-dev
+firebase emulators:start --only firestore --project profause-web
 npm -w apps/web run build                    # hosting serves apps/web/dist
-firebase emulators:start --only hosting --project profause-web-dev
+firebase emulators:start --only hosting --project profause-web
 ```
 
 The hosting emulator listens on **5050**, not Firebase's default 5000: macOS hands 5000 to the
