@@ -68,6 +68,30 @@ for (const href of navLinks) {
 const reachable = navLinks.filter((href) => [...links.get(href)].length > 1);
 console.log(`\nlinks appearing on more than one page: ${reachable.length}/${navLinks.length}`);
 
+// An unknown route must reach the 404 page with status 404 (P2-05). The emulator
+// serves `dist/404.html` automatically under `cleanUrls`, so this checks the file name
+// Astro chose as well as the hosting behaviour.
+const unknown = await fetch(`${baseUrl}/this-route-does-not-exist`);
+const unknownBody = await unknown.text();
+const unknownOk = unknown.status === 404 && /Page not found/.test(unknownBody);
+if (!unknownOk) {
+  failures += 1;
+}
+console.log(
+  `${unknownOk ? 'PASS' : 'FAIL'} ${unknown.status} /this-route-does-not-exist ` +
+    `(404 page served: ${/Page not found/.test(unknownBody)})`,
+);
+
+// ADR-005: the public URL has no trailing slash, so the slash form must redirect once.
+const slash = await fetch(`${baseUrl}/about/`, { redirect: 'manual' });
+const slashOk = slash.status === 301 || slash.status === 308;
+if (!slashOk) {
+  failures += 1;
+}
+console.log(
+  `${slashOk ? 'PASS' : 'FAIL'} ${slash.status} /about/ -> ${slash.headers.get('location') ?? 'none'}`,
+);
+
 if (failures > 0) {
   console.log(`\n${failures} link(s) did not return 200`);
   process.exitCode = 1;
