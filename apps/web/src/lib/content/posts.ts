@@ -22,7 +22,7 @@ export function publishedPosts<T extends BlogEntryLike>(entries: readonly T[]): 
   return entries.filter((entry) => !entry.data.draft).sort(compareByPublishedAtDesc);
 }
 
-/** Every article, newest first — for the admin-ish views that must show drafts. */
+/** Every article, newest first, drafts included — for a view that must show unpublished work. */
 export function allPosts<T extends BlogEntryLike>(entries: readonly T[]): T[] {
   return [...entries].sort(compareByPublishedAtDesc);
 }

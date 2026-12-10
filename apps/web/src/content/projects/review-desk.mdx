@@ -37,7 +37,11 @@ much easier to fix.
 
 ## Review
 
-New items land in `pending_review` and stay there. The queue shows status, source, category
-and source health; each action writes an append-only review event; publishing requires a slug
-and an explicit click. The dashboard is deliberately unexciting: it is a work queue, not a
-feed reader, and it is fine that it looks like one.
+New items land in `pending_review` and stay there. Nothing on the site lists them or changes them:
+review runs out of band, with Admin SDK credentials rather than through a page on the site, because
+the site has no sign-in and the rules deny every client write. A review action appends an append-only
+review event — a hand edit in the Firebase Console writes none — and its actor fields are declared by
+whoever wrote it rather than checked by the site, so the history holds what an operator called
+themselves, not a verified identity. An editorial publish produces no URL without a slug. The
+invariants sit in the schema and in the rules rather than in a page, and the transitions between
+statuses are the part whose tests are still to come.

@@ -34,10 +34,12 @@ way down:
 
 - Ingestion writes `pending_review`. Nothing in that code path can set another status.
 - A review action is a `ReviewEvent` — append-only, actor and timestamp recorded, never
-  edited or deleted.
-- Security rules, not UI conditionals, decide who may review: the `admin` custom claim.
-- `published` requires a slug, so a publish action that skipped the editorial step cannot
-  produce a URL.
+  edited or deleted. A hand edit in the Console writes no event at all, which is the first
+  reason it is the documented fallback rather than the normal path.
+- Security rules deny every client write, so a review action arrives out of band with Admin SDK
+  credentials — from the owner's machine or the Firebase Console — and never from the site.
+- Publishing requires a slug, so an editorial publish produces no URL without one; a Console
+  write is the one path that can skip that check, and the second reason it is the fallback.
 
 The rule I keep coming back to is that no code path may set `published` on its own. A
 scheduled function that quietly promoted items would make the review queue decorative.
