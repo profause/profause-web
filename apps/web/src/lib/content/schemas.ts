@@ -30,30 +30,64 @@ import { z } from 'zod';
  * meaning "1970 plus two seconds". Matching an ISO-shaped string first keeps the
  * error text pointing at the frontmatter line that is wrong.
  */
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
-const ISO_DATE_TIME = /^\d{4}-\d{2}-\d{2}[T ].*$/;
+/**
+ * Days per month, derived rather than hardcoded: month+1 with day 0 is the last
+ * day of month, so February is 28 or 29 without a leap-year rule to get wrong.
+ */
+function calendarDayExists(year: number, month: number, day: number): boolean {
+  if (month < 1 || month > 12 || day < 1) return false;
+
+  return day <= new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
+const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const ISO_DATE_TIME = /^(\d{4})-(\d{2})-(\d{2})[T ](.+)$/;
+
+function splitIsoDate(text: string) {
+  const match = ISO_DATE.exec(text) ?? ISO_DATE_TIME.exec(text);
+  if (match === null) return undefined;
+
+  const [, year, month, day] = match as unknown as [string, string, string, string];
+
+  return { year: Number(year), month: Number(month), day: Number(day) };
+}
+
+/**
+ * True when the text is written in one of the two accepted ISO shapes — whether
+ * or not the day exists. Frontmatter auditing needs that distinction
+ * (`frontmatter.ts`): an impossible unquoted date never reaches this schema as
+ * text, because the YAML parser has already rolled it forward into a `Date`.
+ */
+export function isIsoShapedDate(text: string): boolean {
+  return splitIsoDate(text.trim()) !== undefined;
+}
+
+/**
+ * Parse a date the author wrote, or `undefined` if it is not a real calendar day.
+ * The day is validated **as written**, before parsing: `new Date('2026-02-30')`
+ * becomes 2 March in V8, which would turn a typo into a plausible wrong date.
+ * Validating the written day rather than round-tripping the parsed value also
+ * keeps an offset timestamp working, because 00:30 at +02:00 is the previous day
+ * in UTC and is still a real date.
+ */
+export function parseIsoDate(text: string): Date | undefined {
+  const parts = splitIsoDate(text);
+  if (parts === undefined || !calendarDayExists(parts.year, parts.month, parts.day)) return undefined;
+
+  const parsed = new Date(text.trim().replace(' ', 'T'));
+
+  return Number.isNaN(parsed.getTime()) ? undefined : parsed;
+}
 
 export const contentDateSchema = z.preprocess((value) => {
   if (value instanceof Date) return value;
   if (typeof value !== 'string') return value;
 
-  const text = value.trim();
-
-  if (ISO_DATE.test(text)) {
-    // Round-trip through the calendar instead of trusting the parser:
-    // `new Date('2026-02-30')` becomes 2 March in V8, which would turn a typo into
-    // a plausible wrong date. A date that does not exist is an author error.
-    const parsed = new Date(`${text}T00:00:00.000Z`);
-    if (Number.isNaN(parsed.getTime())) return value; // `2026-13-45`
-    return parsed.toISOString().slice(0, 10) === text ? parsed : value;
-  }
-
-  if (ISO_DATE_TIME.test(text)) {
-    const parsed = new Date(text.replace(' ', 'T'));
-    return Number.isNaN(parsed.getTime()) ? value : parsed;
-  }
-
-  return value;
+  // Both spellings YAML can hand over, `2026-11-18` and `2026-11-18T10:30:00Z`,
+  // take this path. An impossible unquoted date does not: the YAML parser has
+  // already converted it to a `Date` and lost the written day, which is why
+  // `frontmatter.ts` audits the source text as well.
+  return parseIsoDate(value) ?? value;
 }, z.date({ error: 'expected a date such as 2026-11-18' }));
 
 /**

@@ -108,6 +108,45 @@ describe('blog frontmatter', () => {
     expect(firstIssuePath(result)).toBe('publishedAt');
   });
 
+  it('rejects an impossible calendar day in the date-time form too', () => {
+    // The first version of this schema only guarded the date-only branch, so the
+    // same impossible day written as a timestamp rolled to 2 March and the build
+    // passed. Both time spellings YAML accepts are covered: `T` and a space.
+    for (const publishedAt of ['2026-02-30T10:00:00Z', '2026-02-30 10:00:00Z', '2026-13-45T10:00:00Z']) {
+      const result = blogFrontmatterSchema.safeParse({ ...validBlog, publishedAt });
+
+      expect(result.success, `expected ${publishedAt} to be rejected`).toBe(false);
+      expect(firstIssuePath(result)).toBe('publishedAt');
+    }
+  });
+
+  it('accepts a date-time and keeps the time of day', () => {
+    const parsed = blogFrontmatterSchema.parse({ ...validBlog, publishedAt: '2026-11-18T10:30:00Z' });
+
+    expect(parsed.publishedAt.toISOString()).toBe('2026-11-18T10:30:00.000Z');
+  });
+
+  it('accepts a space-separated date-time', () => {
+    const parsed = blogFrontmatterSchema.parse({ ...validBlog, publishedAt: '2026-11-18 10:30:00Z' });
+
+    expect(parsed.publishedAt.toISOString()).toBe('2026-11-18T10:30:00.000Z');
+  });
+
+  it('accepts a date-time with a UTC offset, whose UTC day differs from the written day', () => {
+    // The calendar guard has to validate the day the author wrote, not the UTC day
+    // it converts to: 00:30 at +02:00 is 22:30 the previous day in UTC.
+    const parsed = blogFrontmatterSchema.parse({ ...validBlog, publishedAt: '2026-03-01T00:30:00+02:00' });
+
+    expect(parsed.publishedAt.toISOString()).toBe('2026-02-28T22:30:00.000Z');
+  });
+
+  it('rejects a leap day that does not exist but accepts the one that does', () => {
+    expect(blogFrontmatterSchema.safeParse({ ...validBlog, publishedAt: '2026-02-29' }).success).toBe(false);
+    expect(blogFrontmatterSchema.safeParse({ ...validBlog, publishedAt: '2028-02-29' }).success).toBe(true);
+    expect(blogFrontmatterSchema.safeParse({ ...validBlog, publishedAt: '2026-04-31' }).success).toBe(false);
+    expect(blogFrontmatterSchema.safeParse({ ...validBlog, publishedAt: '2026-12-31' }).success).toBe(true);
+  });
+
   it('rejects a bare number that coercion would have read as an epoch millisecond', () => {
     const result = blogFrontmatterSchema.safeParse({ ...validBlog, publishedAt: 2026 });
 
