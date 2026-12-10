@@ -40,8 +40,17 @@ export default defineConfig({
     // The sitemap is derived from the pages the build actually emitted, not from a
     // hand-kept route list that drifts the first time a route is added (P2-08). The
     // `404` route is excluded by the integration.
+    //
+    // `/admin` is excluded as well, and not as a matter of taste: `public/robots.txt`
+    // disallows it because the dashboard is not content, and a sitemap is a list of
+    // pages the crawler is invited to index. Listing a page the same file forbids is
+    // two instructions that contradict each other — the sitemap wins in practice,
+    // because it is the one a crawler acts on. `scripts/verify/build.mjs` reads the
+    // `Disallow:` lines out of the built `robots.txt` and fails if any sitemap entry
+    // starts with one, so a route added later with a `Disallow` line cannot silently
+    // reappear here.
     sitemap({
-      filter: (page) => !page.endsWith('/404'),
+      filter: (page) => !page.endsWith('/404') && !new URL(page).pathname.startsWith('/admin'),
     }),
   ],
   markdown: {

@@ -1,0 +1,88 @@
+---
+/**
+ * Article footer (P2-06): the reader's next moves at the end of an article.
+ *
+ * Two groups, deliberately disjoint: direction (older/newer, from `adjacentPosts`, so a
+ * reader can walk the archive in order) and affinity (from `relatedPosts`, which scores
+ * shared tags and category). The page subtracts the direction entries from the affinity
+ * list before handing it here, so one article never appears twice in the same footer —
+ * `scripts/verify/build.mjs` counts the links per page and fails on a duplicate.
+ *
+ * Markup choices worth keeping: the whole block is a `<footer>`, which is what that
+ * landmark is for ("information about the related content … and links to related
+ * documents"); direction is a `<nav>` with a heading, because the page already has a
+ * site `<nav>` and a table-of-contents `<nav>`, so each needs its own name; the related
+ * list is a heading plus a plain list rather than a named `<section>`, because labelling
+ * a section turns it into a `region` landmark and landmarks are only useful while they
+ * are scarce. `role="list"` keeps list semantics in Safari once `list-style: none` and a
+ * grid are applied.
+ */
+import type { CollectionEntry } from 'astro:content';
+import { formatShortDate, toDateAttribute } from '../lib/format';
+
+interface Props {
+  /** The older article, if the reader has somewhere to go. */
+  previous?: CollectionEntry<'blog'> | undefined;
+  /** The newer article. */
+  next?: CollectionEntry<'blog'> | undefined;
+  /** Articles sharing tags or category, with `previous` and `next` already removed. */
+  related: CollectionEntry<'blog'>[];
+}
+
+const { previous, next, related } = Astro.props;
+const hasDirection = previous !== undefined || next !== undefined;
+---
+
+<footer class="border-border mt-12 border-t pt-8">
+  {hasDirection && (
+    <nav aria-labelledby="article-nav-heading" class="max-w-prose">
+      <h2
+        id="article-nav-heading"
+        class="text-ink-muted text-sm font-semibold tracking-wide uppercase"
+      >
+        More articles
+      </h2>
+      <ul role="list" class="mt-3 grid list-none gap-4 p-0 sm:grid-cols-2">
+        {previous !== undefined && (
+          <li>
+            <a href={`/blog/${previous.id}`} class="block no-underline hover:underline">
+              <span class="text-ink-muted block text-xs">← Older</span>
+              <span class="block font-medium">{previous.data.title}</span>
+            </a>
+          </li>
+        )}
+        {next !== undefined && (
+          <li class="sm:text-right">
+            <a href={`/blog/${next.id}`} class="block no-underline hover:underline">
+              <span class="text-ink-muted block text-xs">Newer →</span>
+              <span class="block font-medium">{next.data.title}</span>
+            </a>
+          </li>
+        )}
+      </ul>
+    </nav>
+  )}
+
+  {related.length > 0 && (
+    <div class="mt-8 max-w-prose">
+      <h2 id="related-heading" class="text-ink-muted text-sm font-semibold tracking-wide uppercase">
+        Related reading
+      </h2>
+      <ul role="list" class="mt-3 list-none space-y-2 p-0">
+        {related.map((entry) => (
+          <li>
+            <a href={`/blog/${entry.id}`} class="no-underline hover:underline">
+              {entry.data.title}
+            </a>
+            <span class="text-ink-muted text-sm">
+              {' · '}
+              <time datetime={toDateAttribute(entry.data.publishedAt)}>
+                {formatShortDate(entry.data.publishedAt)}
+              </time>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )}
+</footer>

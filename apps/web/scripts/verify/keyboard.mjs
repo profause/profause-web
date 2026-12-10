@@ -12,8 +12,8 @@
  *      focus returns to the trigger;
  *   3. the skip link is the first tab stop and moves focus to <main>.
  *
- * Requires `playwright` installed locally (it is not in package.json; see the
- * Phase 2 report).
+ * Requires `playwright`, an exact-pinned `devDependency` of `apps/web`; the browser
+ * itself comes from `npx playwright install chromium` (README, "Browser checks").
  */
 /* global document, getComputedStyle, window */
 import { chromium } from 'playwright';
