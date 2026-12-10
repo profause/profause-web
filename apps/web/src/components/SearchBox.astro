@@ -114,7 +114,13 @@
     display: none;
   }
 
-  .search__option {
+  /* The option rows and everything inside them are built by the island, so they carry no
+     scope attribute and Astro's scoped selectors never matched them: measured on the built
+     page, an option computed `display: inline`, `padding: 0`, and the active row had a
+     transparent background, so nothing marked which result Enter would open (F39). These
+     four classes are `:global()` because they are only ever applied from the script; the
+     names are unique to this component. */
+  :global(.search__option) {
     display: grid;
     gap: 0.125rem;
     padding: 0.5rem 0.625rem;
@@ -123,11 +129,11 @@
     border-radius: var(--app-radius-sm);
   }
 
-  .search__option[aria-selected='true'] {
+  :global(.search__option[aria-selected='true']) {
     background-color: var(--app-accent-subtle);
   }
 
-  .search__kind {
+  :global(.search__kind) {
     font-size: 0.75rem;
     font-weight: 600;
     letter-spacing: 0.06em;
@@ -135,11 +141,11 @@
     text-transform: uppercase;
   }
 
-  .search__title {
+  :global(.search__title) {
     font-weight: 600;
   }
 
-  .search__summary {
+  :global(.search__summary) {
     font-size: 0.875rem;
     color: var(--app-ink-muted);
   }

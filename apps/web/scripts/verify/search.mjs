@@ -19,7 +19,7 @@
  * `apps/web`; the browser comes from `npx playwright install chromium` (README,
  * "Browser checks").
  */
-/* global MutationObserver, document, fetch, window */
+/* global MutationObserver, document, fetch, getComputedStyle, window */
 import { registerHooks } from 'node:module';
 import { AxeBuilder } from '@axe-core/playwright';
 import { chromium } from 'playwright';
@@ -288,6 +288,33 @@ let firstHref = null;
     'ArrowDown marks the first option as the active one',
     active.role === 'option' && active.selected === 'true' && typeof firstHref === 'string',
     `activedescendant=${String(active.id)} href=${String(active.href)}`,
+  );
+
+  // An active row that looks like every other row is a combobox where Enter opens
+  // something the reader cannot see (F39). Read from computed style, because the failure
+  // was exactly a stylesheet that never applied: the attributes were right, the scoped
+  // selector matched no element, and every row computed a transparent background.
+  const painted = await page.evaluate((listSelector) => {
+    const options = [...document.querySelectorAll(`${listSelector} [role="option"]`)];
+    return options.map((option) => ({
+      selected: option.getAttribute('aria-selected'),
+      background: getComputedStyle(option).backgroundColor,
+      display: getComputedStyle(option).display,
+    }));
+  }, LIST);
+  const activeRow = painted.find((row) => row.selected === 'true');
+  const others = painted.filter((row) => row.selected !== 'true');
+  check(
+    'the active option is visually distinct from the others',
+    activeRow !== undefined &&
+      activeRow.background !== 'rgba(0, 0, 0, 0)' &&
+      others.every((row) => row.background !== activeRow.background),
+    `active ${String(activeRow?.background)}, others ${[...new Set(others.map((row) => row.background))].join(' ') || 'none'}`,
+  );
+  check(
+    'the option rows are laid out as rows, not as inline text',
+    painted.every((row) => row.display === 'grid'),
+    `display: ${[...new Set(painted.map((row) => row.display))].join(' ')}`,
   );
 
   if (typeof firstHref === 'string') {
