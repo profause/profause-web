@@ -11,13 +11,15 @@
     "build": "node scripts/build.mjs",
     "check": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
-    "serve": "npm run build && firebase emulators:start --only functions"
+    "serve": "npm run build && firebase emulators:start --only functions",
+    "test:auth": "vitest run --config vitest.emulator.config.ts"
   },
   "dependencies": {
     "firebase-functions": "7.4.0"
   },
   "devDependencies": {
     "esbuild": "0.28.2",
+    "firebase-admin": "14.6.0",
     "typescript": "6.0.3",
     "vitest": "5.1.2",
     "zod": "4.6.7"
