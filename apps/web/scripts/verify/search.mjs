@@ -748,10 +748,17 @@ let firstHref = null;
 // term the chip rows above exercise, and no `+`/`#` drift changes it: dropping `#` from
 // `tokens()` left this whole harness at 36/36 while the unit row failed. The rows could
 // not bite, so this one brings its own document — the real index plus one entry whose terms
-// are `C++` and `C#` — and asks for `c#`. That document's own terms say exactly one of them
-// matches, so exactly one chip is owed; with `#` split out of the rule, `c` matches both and
-// the row reds by name. Served through the page's own request rather than by adding a post
-// to the content collection, so the check stays in the harness and no reader sees it.
+// are `C++` and `C#` — and asks it twice. That document's own terms say exactly one of the
+// two matches, so exactly one chip is owed each time.
+//
+// The two queries are not interchangeable, and one alone would leave half the rule
+// unmeasured: dropping `#` leaves `c++` whole (`['c++']` either way) and turns `c#` into
+// `c`, while dropping `+` does the mirror — so `c#` discriminates the `#` axis and `c++`
+// the `+` axis. Measured, each row reds by its own name under its own drift and neither
+// reds under the other's.
+//
+// Served through the page's own request rather than by adding a post to the content
+// collection, so the check stays in the harness and no reader sees it.
 {
   const FIXTURE = {
     href: '/fixture/c-sharp',
@@ -774,16 +781,15 @@ let firstHref = null;
   const fixtureNav = await navigate(page, `${baseUrl}/search`, {
     label: 'light /search with the C++/C# fixture',
   });
-  if (!fixtureNav.ok) {
-    check('a term whose split the rule decides is chipped alone', false, 'did not load');
-  } else {
-    await page.fill(INPUT, 'c#');
+  /** The chips the fixture row carries for one query, or `null` when the row is not listed. */
+  const fixtureChips = async (query) => {
+    await page.fill(INPUT, query);
     await page.waitForFunction(
       (selector) => document.querySelectorAll(`${selector} [role="option"]`).length > 0,
       LIST,
       { timeout: 5000 },
     );
-    const fixtureChips = await page.evaluate(
+    return page.evaluate(
       ([listSelector, href]) => {
         const option = [...document.querySelectorAll(`${listSelector} [role="option"]`)].find(
           (node) => node.getAttribute('href') === href,
@@ -796,15 +802,33 @@ let firstHref = null;
       },
       [LIST, FIXTURE.href],
     );
-    check(
-      'a term whose split the rule decides is chipped alone',
-      fixtureChips !== null && fixtureChips.length === 1 && fixtureChips[0] === 'C#',
-      fixtureChips === null
-        ? `the fixture row is not in the list for "c#" (${searchIndex(withFixture, 'c#').total} result(s))`
-        : `${fixtureChips.length} chip(s): ${fixtureChips.join(', ') || 'none'}`,
-    );
+  };
+
+  const axes = [
+    { axis: '#', query: 'c#', chip: 'C#' },
+    { axis: '+', query: 'c++', chip: 'C++' },
+  ];
+
+  if (!fixtureNav.ok) {
+    for (const { axis } of axes) {
+      check(`a token keeps its \`${axis}\` when the rule splits on it`, false, 'did not load');
+    }
+  } else {
+    for (const { axis, query, chip } of axes) {
+      const chips = await fixtureChips(query);
+      check(
+        `a token keeps its \`${axis}\` when the rule splits on it`,
+        chips !== null && chips.length === 1 && chips[0] === chip,
+        chips === null
+          ? `the fixture row is not listed for "${query}" (${searchIndex(withFixture, query).total} result(s))`
+          : `${chips.length} chip(s): ${chips.join(', ') || 'none'}`,
+      );
+    }
   }
 
+  // Ordered deliberately: the route is removed before the next block counts index requests
+  // on `/blog`, so every later row reads the real index again. Moving this line would make
+  // the whole rest of the run measure the fixture and still read green.
   await page.unroute(servesIndex);
 }
 
