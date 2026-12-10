@@ -59,12 +59,17 @@ const optionalDeps = manifest.optionalDependencies ?? {};
 const devDeps = manifest.devDependencies ?? {};
 
 function esbuildExternals(): string[] {
-  const source = readFileSync(new URL('../scripts/build.mjs', import.meta.url), 'utf8').replace(
-    /^\s*\/\/.*$/gm,
-    '',
-  );
-  // Anchored to a property line: a commented-out copy of the array must not stand in
-  // for the config esbuild actually reads.
+  // Comments are stripped before the match — block comments first, so the `//` pass
+  // cannot leave fragments of a `*/` line behind. A commented-out copy of the array
+  // must not stand in for the config esbuild actually reads.
+  //
+  // What this cannot see, so the next reader knows the boundary: it reads an inline
+  // array only. A hoisted `const` fails the not-null assert below, which is the
+  // intended answer, and a string literal containing `external: [...]` would still be
+  // read as config — theoretical in a twenty-line script, named instead of defended.
+  const source = readFileSync(new URL('../scripts/build.mjs', import.meta.url), 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/^\s*\/\/.*$/gm, '');
   const match = /^\s*external:\s*\[([^\]]*)\]/m.exec(source);
   // Returning `[]` here made the check below pass vacuously: a refactor that hoists
   // the array into a `const` (so the literal is no longer inline) disabled it silently.
