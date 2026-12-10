@@ -715,6 +715,29 @@ check(
   // unlisted type would leave scope with no verdict at all.
   const PROSE_SCRIPT_TYPES = new Set(['application/ld+json']);
 
+  /**
+   * One `<script>` tag's attributes as lowercase name → value, a bare name mapping to
+   * `''`. A regex per attribute is the shape that failed this assertion four ways in one
+   * review: `SRC` in another case, an unquoted value, `src` with no value at all (which a
+   * browser reads as the document URL, so it must reach the rule that calls `src=""` red),
+   * and `data-src`, which contains `src` without being it. The same parser reads `type`,
+   * where the regex failed in the other direction: `TYPE="application/ld+json"` prose
+   * would have been read as executable and failed an id about bundled code. Parsing the
+   * tag once closes the family rather than the four instances of it.
+   */
+  function parseAttrs(attrs) {
+    const parsed = new Map();
+    for (const match of attrs.matchAll(
+      /(?:^|\s)([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g,
+    )) {
+      const name = match[1].toLowerCase();
+      // First spelling wins, as in a browser; a later `src` does not override an earlier.
+      if (parsed.has(name)) continue;
+      parsed.set(name, match[2] ?? match[3] ?? match[4] ?? '');
+    }
+    return parsed;
+  }
+
   // Matching is case-insensitive because an inlined env script spells its identifiers
   // `PUBLIC_FIREBASE_*`, `AIza…` keys aside. The set above is the one exemption, and it
   // is prose-in-a-script-tag: an article's own words, which would otherwise fail a gate
@@ -745,21 +768,14 @@ check(
       // A script loaded from elsewhere is scanned by nobody here: its body is empty and
       // the file it names is not in `dist`. It is collected for the origin check below
       // instead of being counted as a second copy of the `.js` sweep.
-      // The attribute, not a quoted-string pattern: `src=https://…` is valid HTML5 and
-      // a bare `src` is read as the document URL by a browser, so both must reach the
-      // origin rule — the first as a URL, the second as `''`, which the rule calls red.
-      const srcAttribute =
-        /(?:^|\s)src(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?(?=[\s/>]|$)/i.exec(
-          attrs,
-        );
-      if (srcAttribute !== null) {
-        externalScripts.push({
-          where: relativeToDist(file),
-          src: srcAttribute[1] ?? srcAttribute[2] ?? srcAttribute[3] ?? '',
-        });
+      // Read through one parser rather than a regex per attribute: see `parseAttrs`.
+      const attributes = parseAttrs(attrs);
+      const src = attributes.get('src');
+      if (src !== undefined) {
+        externalScripts.push({ where: relativeToDist(file), src });
         continue;
       }
-      const type = /\btype\s*=\s*["']([^"']*)["']/.exec(attrs)?.[1].toLowerCase() ?? '';
+      const type = (attributes.get('type') ?? '').toLowerCase();
       const censusKey = type === '' ? 'untyped' : type.replace(/^application\//, '');
       if (PROSE_SCRIPT_TYPES.has(type)) {
         exemptCensus.set(censusKey, (exemptCensus.get(censusKey) ?? 0) + 1);
@@ -789,7 +805,9 @@ check(
   check(
     'the script scan reads scripts (a pass must not mean zero)',
     scriptBodies.length > 0,
-    `types: ${census} — ${jsBodies} .js file(s), ${scriptBodies.length - jsBodies} inline body(ies) scanned`,
+    `types: ${census} — ${jsBodies} .js file(s), ${
+      scriptBodies.length - jsBodies
+    } inline body(ies) scanned, ${externalScripts.length} script tag(s) with src`,
   );
 
   const mentionFirebase = scriptBodies.filter(({ body }) => /firebase/i.test(body));
