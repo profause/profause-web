@@ -1,5 +1,6 @@
 export { adminClaimsSchema, type AdminClaimsParsed } from './admin.js';
 export {
+  coverImageSchema,
   isoDateTimeSchema,
   newsCategories,
   newsCategorySchema,
