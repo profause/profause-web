@@ -13,7 +13,13 @@ Rule: this file and `docs/BACKLOG.md` are the single source of truth. Decisions 
 ## 2. Stack (fixed by the owner)
 
 Astro · TypeScript (strict) · Tailwind CSS · MDX · Keystatic · GitHub Actions ·
-Firebase Hosting · Authentication · Cloud Firestore · Cloud Functions · Storage.
+Firebase Hosting · Cloud Firestore · Cloud Functions · Storage.
+
+**No authentication** (owner decision, 2026-12-10; ADR-006). There is no Firebase
+Authentication, no sign-in UI, no visitor account and no deployed administrative surface.
+`firebase` (the browser SDK) is not a dependency of `apps/web`; `firebase-admin` is used only
+by Cloud Functions and by the local editorial tool (ADR-003, amended). Editorial access is
+out-of-band: a tool running on the owner's machine, never a route on the public site.
 
 Versions are whatever `npm` resolves at install time and are pinned by `package.json` + `package-lock.json`; the Phase 1 report states the resolved versions. No floating `^` ranges in production dependencies without lead approval.
 
@@ -22,19 +28,21 @@ Versions are whatever `npm` resolves at install time and are pinned by `package.
 Root: `/Users/profause/Workspace/profause-web` (this is the repository; the `engineering-website/` name in `PLAN.md` is not a directory level).
 
 ```
-apps/web/            Astro app: public site + /admin dashboard
+apps/web/            Astro app: public site only (static output, no admin routes)
   src/components/    shared UI primitives (one owner)
   src/layouts/
-  src/pages/         public routes; src/pages/admin/** = dashboard routes
+  src/pages/         public routes
   src/content/       MDX: blog/ and projects/ (git source of truth)
   src/content.config.ts
-  src/lib/firebase/  browser SDK init only
-  src/lib/content/   content loading, reading time, related
+  src/lib/content/   content loading, reading time, related, search
   public/
 apps/functions/      Cloud Functions (Node/TS), bundled with esbuild
-  src/auth/ src/news/ src/storage/ src/index.ts
+  src/news/ src/storage/ src/admin/ src/index.ts
+    src/admin/app.ts  the Admin SDK app initialiser Functions use
+tools/editorial/     local editorial CLI (Admin SDK); never deployed, never a Functions upload
+  src/*.ts            list, show, approve, reject, publish, unpublish, edit, cover
 packages/shared/     types + zod schemas shared by web and functions
-docs/                ARCHITECTURE.md, BACKLOG.md, DEPLOYMENT.md, ADRs
+docs/                ARCHITECTURE.md, BACKLOG.md, FIREBASE.md, CONTENT.md, DEPLOYMENT.md, ADRs
 firebase.json  firestore.rules  firestore.indexes.json  storage.rules
 keystatic.config.ts  package.json  README.md  AGENTS.md
 ```
@@ -43,11 +51,11 @@ keystatic.config.ts  package.json  README.md  AGENTS.md
 
 | Content | Source of truth | Written by | Read by |
 |---|---|---|---|
-| Blog articles, projects | MDX in git | Keystatic (git commit via GitHub API) or a local editor + PR | Astro at build time |
-| Collected news, review state, review history | Firestore | Cloud Functions (collection) and the admin dashboard (review actions) | Admin dashboard; public site via build snapshot (ADR-002) |
-| Admin identities | Firebase Authentication + custom claim `admin` | Set out-of-band (script/console), never by a client | Security rules, Functions |
+| Blog articles, projects | MDX in git | Keystatic in local dev mode (or a local editor) + a commit/PR through GitHub | Astro at build time |
+| Collected news, review state, review history | Firestore | Cloud Functions (collection, Admin SDK) and the local editorial CLI (review actions, Admin SDK) | Public site via build snapshot (ADR-002); the editorial CLI; the Firebase Console |
+| Editorial identity | local config/env on the owner's machine | the person running the CLI | nothing — it is not an identity system (ADR-006) |
 
-Do not build a second article store in Firestore, and do not write editorial records into git. The two systems meet only at (a) the build-time news snapshot and (b) links between a news item and an article.
+Do not build a second article store in Firestore, and do not write editorial records into git. The two systems meet only at (a) the build-time news snapshot and (b) links between a news item and an article. No browser client writes to Firestore or Storage: rules deny it, so every write is server-side (Functions) or out-of-band (the CLI / Console).
 
 ## 5. Shared contracts — `packages/shared`
 
@@ -93,8 +101,9 @@ export interface ReviewEvent {
   id: string;
   newsItemId: string;
   action: ReviewAction;
-  actorUid: string;
-  actorEmail: string;
+  actorUid: string;           // operator id declared by the CLI from EDITORIAL_OPERATOR; not authenticated
+  actorEmail: string;         // operator email from the same env value; not authenticated
+  via?: "editorial-cli" | "console";  // how the event was written (ADR-006); absent on pre-2026-12-10 events
   at: string;                 // ISO 8601
   note?: string;
   changes?: Record<string, { before: unknown; after: unknown }>;
@@ -110,9 +119,9 @@ export interface NewsSource {
   lastStatus?: "ok" | "error";
   lastError?: string;
 }
-
-export interface AdminClaims { admin: true }
 ```
+
+`AdminClaims` is gone with ADR-004: nothing in the system reads a claim any more.
 
 Article frontmatter (blog) and project frontmatter are defined once, in `apps/web/src/lib/content/schemas.ts` (pure zod), and wired to the collections by `apps/web/src/content.config.ts`, which stays a loader-only wiring file; they are documented in `docs/CONTENT.md` by Agent 3:
 
@@ -147,27 +156,26 @@ Invariants enforced in schemas and rules:
 
 | Name | Where | Public? | Notes |
 |---|---|---|---|
-| `PUBLIC_FIREBASE_API_KEY` … `PUBLIC_FIREBASE_APP_ID` | `apps/web` build | yes (browser by design) | Firebase web config; safe to expose, still supplied by env, not hardcoded |
-| `FIREBASE_SERVICE_ACCOUNT_JSON` | CI build step only | **no** | Used by the news snapshot build script; never in `apps/web` |
+| `FIREBASE_SERVICE_ACCOUNT_JSON` | CI build step, and the local editorial CLI | **no** | Used by the news snapshot build script and by `tools/editorial`; never in `apps/web`, never committed |
 | `FUNCTIONS_*` secrets | Functions runtime | **no** | Firebase Secret Manager params; declared in code |
-| News source list | Firestore `sources` collection | n/a | Not env — editable from the dashboard |
+| `EDITORIAL_OPERATOR` | the owner's machine, for `tools/editorial` | **no** | `name <email>`, recorded on each `ReviewEvent` as `actorUid`/`actorEmail`; self-asserted, not authenticated (ADR-006) |
+| News source list | Firestore `sources` collection | n/a | Not env — seeded by ingestion defaults or the console |
 
-`apps/web/src/lib/env.ts` validates public vars with zod and fails the build naming the missing variable. `.env.example` is generated from the schema and a test asserts the two stay in sync. `.env*` is git-ignored except `.env.example`.
+`apps/web` has **no** runtime environment of its own: with the browser SDK gone there is no public Firebase config, and `apps/web/src/lib/env.ts` without `PUBLIC_FIREBASE_*` is what remains of the schema. `.env.example` is generated from the schema and a test asserts the two stay in sync. `.env*` is git-ignored except `.env.example`.
 
 ## 7. Security invariants
 
-- Admin SDK import is allowed only in `apps/functions` and in CI build scripts. A test greps `apps/web` for it.
-- Firestore: public `read` only on published news; every write requires `request.auth.token.admin == true`; `reviewEvents` is create-only for admins.
-- Storage: writes require the admin claim, with content-type and size limits; public reads only for objects referenced by published content.
-- Admin UI is not a security boundary; rules are.
-- No client-writable `role`/`isAdmin` field. Authorization is the custom claim.
+- Admin SDK import is allowed only in `apps/functions`, `tools/editorial` and CI build scripts. A test greps `apps/web` for it, and `tools/editorial` is never uploaded by `firebase deploy`.
+- Firestore: public `read` only on `status === "published"` news and enabled source metadata; **every** client write is denied, with or without a token, because there is no authentication (ADR-006). Writes arrive through the Admin SDK, which bypasses rules.
+- Storage: client writes are denied; only `news/covers/**` is publicly readable, and a cover is uploaded by the CLI with content-type and size limits enforced by the CLI *and* the rules. Known limitation (unchanged): a draft's cover is readable by anyone who knows its URL, because rules cannot read Firestore.
+- There is no client-side authorization to get wrong: no claim, no session, no role field, no admin route. The absence is enforced by rules, and the rules tests prove denial rather than success.
 - Ingested content is untrusted text: escape it, sanitize any HTML, never render feed HTML raw.
 - `PLAN.md` §6 rules apply to every agent (see `AGENTS.md`).
 
 ## 8. ADRs
 
 ### ADR-001 — Public site static; how the browser-based CMS is served
-**Status:** accepted (2026-12-10), revisitable in Phase 3.
+**Status:** accepted (2026-12-10), revisitable in Phase 3; **amended 2026-12-10 by ADR-006** — the dashboard consequence below no longer holds, since no administrative surface is deployed at all.
 Astro runs with `output: 'static'`. Keystatic runs in **local mode** during development, so the owner can edit MDX in a browser against their working copy; commits and PRs carry the content to production. A deployed `/keystatic` route would require SSR or Keystatic Cloud and is **out of scope until the owner chooses it** (see owner decisions in `docs/BACKLOG.md` §9). Consequence: the deployed admin surface in v1 is the Firestore-backed news dashboard (`/admin`), which needs no SSR.
 
 ### ADR-002 — How approved news reaches the public site
@@ -187,7 +195,7 @@ npm workspaces (`apps/*`, `packages/*`) with one lockfile at the root. `packages
 **`.astro` is inside both gates.** `eslint` (flat config) and `prettier` cover `.astro` — Phase 2–4 write almost nothing else, and a gate that silently skips the dominant file type reports success on files it never parsed. Measured consequence of getting it wrong, all three of which looked like "clean" before the fix: `format:check` exited 0 on a mis-formatted component (prettier had no `.astro` parser at all); `--print-config` showed 9 `astro/*` rules but **zero** `@typescript-eslint/*` rules, because the plugin's processor yields one unnamed block that `**/*.ts`-scoped configs never match (frontmatter is parsed in place, so the TS configs are scoped to `**/*.astro`); and the core `eslint:recommended` rules reached JS/TS but not frontmatter, so `debugger;` or `if (a = b)` passed `verify`. A clean file and an unlinted file produce identical output, so every one of these is checked by a negative control, never by a green run.
 
 ### ADR-004 — Administrator authorization
-**Status:** accepted.
+**Status:** **superseded 2026-12-10 by ADR-006 (no authentication).** Kept as the record of what was built and removed; nothing below is in force. The custom claim, the Google provider, the single administrator and the console step are all gone with the dashboard.
 One Firebase Auth project; administrators hold the custom claim `admin: true`, set by a documented script/console step (never by a client). Security rules and Functions check the claim. Optional allow-list of admin emails in Functions env is for bootstrapping only.
 
 **Sign-in method (owner decision, 2026-12-10): Google.** The admin signs in with a Google account through the Firebase Auth Google provider; there is no email/password path, so there is no password reset, no password policy and no credential-stuffing surface to own. The provider must be enabled on project `profause-web` and `profause.online` added to the authorized domains — a console step, since the CLI on this host cannot manage identity providers. Being able to sign in with Google grants nothing: authorization is still the `admin` claim, and P4-01 must show a signed-in non-admin getting "not authorized" and no data.
@@ -213,3 +221,31 @@ format: 'directory'  dist/probe/index.html        Astro.url.pathname → /probe
 
 Any future route that needs its own URL convention must keep the hosting pair and the Astro emit format in agreement.
 **Hosting emulator port:** `firebase.json` sets `hosting.port: 5050` because macOS AirPlay Receiver listens on 5000, which makes the default emulator port unusable on the owner's machine.
+
+### ADR-006 — No authentication; editorial access is out-of-band
+**Status:** accepted (owner decision, 2026-12-10). Supersedes ADR-004 and amends ADR-001 and ADR-003.
+
+**The decision, in the owner's words:** the public website must work without anyone logging in, registering or holding an account. It must not implement authentication at all.
+
+**What is removed** (deleted, not feature-flagged — a guard that can be switched back on is a guard nobody removed):
+
+- Firebase Authentication as a product dependency of this repository: the Google provider set-up, the `admin` custom claim, the claim-setting script and the bootstrap recovery callable, the Auth emulator configuration, and the auth-emulator tests.
+- Every route and module that existed only to serve an authenticated user: `apps/web/src/pages/admin/**`, `apps/web/src/lib/admin/**`, `apps/web/src/lib/firebase/client.ts`, and the tests under `apps/web/tests/admin/**`.
+- `firebase` (the browser SDK) as a dependency of `apps/web`. Public pages are statically generated and read git at build time; nothing in the browser talks to Firebase.
+- `PUBLIC_FIREBASE_*` from the environment contract and from the build-time validation.
+- `AdminClaims` from `packages/shared`.
+
+**What replaces the dashboard.** Editorial operations move to `tools/editorial`, a local CLI that authenticates with a service account on the owner's machine and calls the Admin SDK directly. It is the only code path that writes `status: "approved" | "rejected" | "published"`, and it validates every document against `packages/shared` before writing. Commands: `list` (by status), `show`, `approve`, `reject`, `publish` (sets `slug` and `publishedAt`), `unpublish`, `edit` (`summary`, `tags`, `category`, `coverImage`), `cover` (upload an image to `news/covers/{id}/`), and `sources` (enable/disable, seed a feed). Each state change appends a `ReviewEvent`; nothing updates or deletes one. The Firebase Console remains a documented fallback for a hand edit, and it is a *worse* path in one respect that must be stated where it is recommended: a Console write bypasses the CLI's validation and writes no `ReviewEvent`, so a Console-published item can lack a slug and leave no trail.
+
+**Security posture, and why it is simpler than before.** With no `request.auth` there is no token to forge, no claim to escalate, no session to fix, and no client-side authorization to mistake for a boundary. Firestore rules allow public `get`/`list` only for `status == "published"` news and enabled source metadata, and deny **every** write, unconditionally — a rule that reads `allow write: if false` cannot be tricked. Storage rules allow public read only under `news/covers/**` and deny all writes. Functions and the CLI write with the Admin SDK, which bypasses rules by design; the invariants therefore live in three places, each with its own test: the schemas (shape and narrowing), the CLI and ingestion code (state transitions, `pending_review` on create, `published` requires `slug`, append-only events), and the rules (nothing client-side, published-only reads).
+
+**Consequences, stated rather than discovered later.**
+
+1. **Invariants 4 and 5 change owner.** Append-only `reviewEvents` and admin-only writes were rules tests; the rules half is now trivially true (`allow write: if false`) and the real enforcement is that the only writers are Admin SDK code in this repository. A test must assert that the ingestion path creates `pending_review` and that no ingestion path sets `approved`/`published`, and the CLI must be the only module importing the publish transition.
+2. **`ReviewEvent.actorUid`/`actorEmail` are self-asserted.** They come from `EDITORIAL_OPERATOR` in the CLI's environment, so a review history is a record of what the owner's machine declared, not of an authenticated identity. `via` records whether the event came from the CLI or a Console operation. The old rule "an event may not be attributed to another administrator" is gone because there was never a second administrator; the new statement is "an event records who ran the command".
+3. **The public-read surface is the whole attack surface.** Published-only reads mean an unauthenticated list query without a `status == "published"` filter is denied as a whole; the rules tests keep that row and drop the token-minting rows they no longer have anything to prove.
+4. **A draft's cover is publicly readable by URL.** Unchanged limitation: Storage rules cannot read Firestore, so a cover under `news/covers/` is readable before its item is published. Closing it needs a publish-time copy to a public prefix or a signed URL, which is not built. Recorded here because removing the dashboard removed nothing about it.
+5. **`firebase-admin` stays a runtime dependency of `apps/functions`** (ADR-003 amended). Its justification changes rather than disappears: the bootstrap callable that first justified declaring it is deleted, while ingestion, the snapshot build and the CLI still need the Admin SDK. `deploy.test.ts` keeps pinning the two-package set.
+6. **ADR-002 is unchanged and gets simpler.** The build-time snapshot still carries published items to the static site; the client-side-fetch fallback remains available precisely because a published read now needs no token at all. Nothing public moves to `approved`.
+7. **F21's admin half closes by deletion.** The `/admin` landmark violations and its indexing instructions have no subject once the route is gone; the gate keeps the artefact-derived sitemap rule, and `/admin` is removed from the sitemap filter and from `robots.txt` rather than left as a stale exclusion.
+8. **A stale branch is not a design.** `feat/phase4-firebase` and its descendants stay in history as the record of what was built; no lane may reintroduce an auth module "because it exists".

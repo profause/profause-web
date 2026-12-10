@@ -1,8 +1,17 @@
-# Firebase: data model, security rules and the admin claim
+# Firebase: data model, security rules and editorial access
 
 Status: Phase 4 (2026-12-10). Owner of this document: lane L4 (Firebase).
+
+**Superseded in part 2026-12-10 by ADR-006 (no authentication).** Everything below that
+describes the `admin` custom claim, the signed-in/not-signed-in columns, the claim-setting
+script, the bootstrap callable, the Auth emulator and the dashboard is the record of what
+Phase 4 built and Phase 4R removes. In force: public reads are published-only, **every**
+client write is denied, and the writes come from the Admin SDK (Functions and
+`tools/editorial`). §3, §4 and §5 are rewritten by P4R-02/P4R-03/P4R-04 before this phase
+closes; do not follow a claim instruction from this file in the meantime.
+
 It documents what this repository deploys: `firestore.rules`, `firestore.indexes.json`,
-`storage.rules`, the claim-setting path and the emulator commands. Contracts live in
+`storage.rules`, the editorial access path and the emulator commands. Contracts live in
 `docs/ARCHITECTURE.md` §5; this file does not restate them, it says how they are stored and
 enforced.
 

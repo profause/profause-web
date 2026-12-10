@@ -20,11 +20,13 @@ Read this file, `docs/ARCHITECTURE.md` and `docs/BACKLOG.md` before touching cod
 ## Project-specific invariants
 
 - Public site stays statically generated (`output: 'static'`) until an ADR says otherwise.
+- **No authentication** (ADR-006). No sign-in, no session, no visitor account, no admin route, no Firebase Auth, no `firebase` browser SDK in `apps/web`. A change that adds one is a product decision for the owner, not a lane's call.
 - MDX in git is the only source of truth for articles and projects. Firestore is the only source of truth for collected news and review records. Neither mirrors the other at runtime.
-- Firebase Admin SDK may only be imported in `apps/functions` and in CI build scripts. Never in `apps/web`.
+- Firebase Admin SDK may only be imported in `apps/functions`, `tools/editorial` and CI build scripts. Never in `apps/web`; `tools/editorial` is never deployed.
 - Never commit `.env`, service-account JSON, or anything from `firebase-config/`.
 - Ingested feed content is untrusted: strip HTML, escape text, never `set:html` with feed data.
-- Authorization lives in Firestore/Storage rules and the `admin` custom claim, not in UI conditionals.
+- Nothing on the client writes: rules deny every write, with or without a token. Writes come from the Admin SDK (Functions, the local CLI) or the Console, and the publish transition has exactly one implementation.
+- `ReviewEvent.actorUid`/`actorEmail` are self-asserted from `EDITORIAL_OPERATOR`, not authenticated. Never build a behaviour that trusts them as identity.
 
 ## Git workflow
 
