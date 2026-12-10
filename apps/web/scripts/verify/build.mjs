@@ -23,7 +23,7 @@
  * `getStaticPaths`, check 1 fails and names the page that should not exist.
  */
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join, posix, relative } from 'node:path';
 import { keystaticChecks } from './keystatic.mjs';
 
 const distDir = process.argv[2] ?? 'apps/web/dist';
@@ -724,7 +724,10 @@ check(
   const inlineCensus = new Map();
   const exemptCensus = new Map();
   const externalScripts = [];
-  for (const file of emittedFiles.filter((name) => /\.m?js$/.test(name))) {
+  // Case-insensitive because the control F42 names is a `.JS` file: a bare `/\\.m?js$/`
+  // reads `probe.mjs` and still misses `PROBE.JS`, which is the half of the same filter
+  // the review called out.
+  for (const file of emittedFiles.filter((name) => /\.(m?js)$/i.test(name))) {
     const body = readFileSync(file, 'utf8');
     // An empty file is not a body the scan could have read, and counting it as one is
     // how a scan passes over nothing. An emptied inline body is the same shape: a
@@ -735,14 +738,25 @@ check(
   for (const file of emittedFiles.filter((name) => name.endsWith('.html'))) {
     const html = readFileSync(file, 'utf8');
     for (const [, attrs, body] of html.matchAll(
-      /<script\b((?:[^>"']|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/script>/g,
+      // `i`, because an uppercase <SCRIPT> is the same element to a browser and was
+      // invisible to every id here.
+      /<script\b((?:[^>"']|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/script>/gi,
     )) {
       // A script loaded from elsewhere is scanned by nobody here: its body is empty and
       // the file it names is not in `dist`. It is collected for the origin check below
       // instead of being counted as a second copy of the `.js` sweep.
-      const src = /\bsrc\s*=\s*["']([^"']*)["']/.exec(attrs)?.[1];
-      if (src !== undefined) {
-        externalScripts.push({ where: relativeToDist(file), src });
+      // The attribute, not a quoted-string pattern: `src=https://…` is valid HTML5 and
+      // a bare `src` is read as the document URL by a browser, so both must reach the
+      // origin rule — the first as a URL, the second as `''`, which the rule calls red.
+      const srcAttribute =
+        /(?:^|\s)src(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?(?=[\s/>]|$)/i.exec(
+          attrs,
+        );
+      if (srcAttribute !== null) {
+        externalScripts.push({
+          where: relativeToDist(file),
+          src: srcAttribute[1] ?? srcAttribute[2] ?? srcAttribute[3] ?? '',
+        });
         continue;
       }
       const type = /\btype\s*=\s*["']([^"']*)["']/.exec(attrs)?.[1].toLowerCase() ?? '';
@@ -823,6 +837,56 @@ check(
     foreignScripts.length === 0
       ? `${externalScripts.length} <script src> tag(s), all same-origin`
       : foreignScripts.map(({ where, src }) => `${where} loads ${JSON.stringify(src)}`).join(', '),
+  );
+
+  // A different question from the origin rule above, and a different hole: "is this
+  // loaded from somewhere else?" is not "does this artefact contain it?". A same-origin
+  // `src="/_astro/missing.js"` is ours and still loads nothing, and a remote URL is
+  // neither read by the `.js` sweep nor present under `dist`. So every `<script src>`
+  // must resolve — relative to the page that names it — to a file the build emitted.
+  const distFile = new Set(emittedFiles.map(relativeToDist));
+  const decodeSafely = (path) => {
+    try {
+      return decodeURIComponent(path);
+    } catch {
+      return path;
+    }
+  };
+  const resolveInsideDist = (src, page) => {
+    const path = src.split(/[?#]/)[0];
+    if (path === '' || path.startsWith('//')) return null;
+    if (/^[a-z][a-z0-9+.-]*:/i.test(path)) {
+      let url;
+      try {
+        url = new URL(path);
+      } catch {
+        return null;
+      }
+      if (url.origin !== SITE_ORIGIN) return null;
+      return url.pathname.replace(/^\/+/, '');
+    }
+    const base = path.startsWith('/') ? '/' : `/${posix.dirname(page)}/`;
+    const resolved = posix.normalize(posix.join(base, path));
+    return resolved.startsWith('/') ? resolved.slice(1) : null;
+  };
+  const unresolved = externalScripts
+    .map(({ where, src }) => ({ where, src, target: resolveInsideDist(src, where) }))
+    .filter(
+      ({ target }) =>
+        target === null || !(distFile.has(target) || distFile.has(decodeSafely(target))),
+    );
+  check(
+    'no external script src',
+    unresolved.length === 0,
+    unresolved.length === 0
+      ? `${externalScripts.length} <script src> tag(s), each one an emitted file`
+      : unresolved
+          .map(({ where, src, target }) =>
+            target === null
+              ? `${where} loads ${JSON.stringify(src)}, which is not a path under dist`
+              : `${where} loads ${JSON.stringify(src)}, and dist has no ${target}`,
+          )
+          .join(', '),
   );
 }
 
