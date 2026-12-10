@@ -24,6 +24,20 @@ function plausible(minutes: number, { draft }: { draft: boolean }): boolean {
   return minutes <= 8 && (draft || minutes >= 2);
 }
 
+/**
+ * Does this entry count as a draft, according to the frontmatter the build parses?
+ *
+ * One function, called by both rows below, because a rule that the table re-states is not
+ * a control over the rule the shipped row uses: with two copies, reverting the shipped
+ * row to text matching left the table green (measured, F60). `parseFrontmatter` is Astro's
+ * own splitter and parser (the `timestamp` tag, `merge`, core schema), so this is the tree
+ * the collection loader sees, and `draft: False`, `draft: FALSE` and `draft: false  # …`
+ * are all the boolean false here rather than one recognised spelling of it.
+ */
+function draftOf(source: string): boolean {
+  return parseFrontmatter(source).frontmatter.draft !== false;
+}
+
 function words(count: number): string {
   return Array.from({ length: count }, (_, index) => `word${index}`).join(' ');
 }
@@ -246,6 +260,36 @@ describe('reading time', () => {
     expect(plausible(2, { draft: false })).toBe(true);
   });
 
+  it('counts an article as published whatever the parser accepts as false', () => {
+    // `draft: false` is not one spelling. YAML accepts `False` and `FALSE`, and a line
+    // can carry a comment after the value; all of them parse to the boolean false, and
+    // the schema accepts all of them, so each of these articles is published and has to
+    // face the floor. A text-matching membership test (`/^draft:[ \t]*false[ \t]*$/m`)
+    // counted only the first — measured on a planted 60-word article with `draft: False`:
+    // `npx astro build` exit 0, `dist/blog/zz-short-published/` emitted, this suite 18
+    // passed, the floor judging nothing.
+    //
+    // This row is the membership rule's own control, and it calls the same `draftOf` the
+    // shipped-content row below calls — not a copy of it. Reverting `draftOf` to the text
+    // match reds this table with no file planted, which is the check F60 asked for.
+    const cases: [line: string, published: boolean][] = [
+      ['draft: false', true],
+      ['draft: False', true],
+      ['draft: FALSE', true],
+      ['draft: false  # published once edited', true],
+      ['draft: true', false],
+      ['draft: True', false],
+    ];
+
+    for (const [line, published] of cases) {
+      expect(draftOf(`---\ntitle: 'A title'\n${line}\n---\n\nA body.\n`), line).toBe(!published);
+    }
+
+    // No key at all is a draft too — the schema defaults the flag to true — which is
+    // F54's case, kept beside the spellings so one row cannot regress the other.
+    expect(draftOf('---\ntitle: x\n---\n')).toBe(true);
+  });
+
   it('gives every shipped article a plausible estimate', () => {
     // The real entries, not a fixture: an estimate that comes out at 40 minutes for a
     // normal article means the word or code counting is wrong.
@@ -253,14 +297,20 @@ describe('reading time', () => {
 
     expect(files.length).toBeGreaterThanOrEqual(3);
 
-    for (const file of files) {
+    const rows = files.map((file) => {
       const source = readFileSync(join(contentRoot, file), 'utf8');
-      const { content, frontmatter } = parseFrontmatter(source);
-      const { minutes } = readingTime({ body: content });
-      // `draft: false` is the only spelling that publishes: the schema defaults the flag
-      // to true, so an entry without the key is a draft.
-      const draft = frontmatter.draft !== false;
+      const body = parseFrontmatter(source).content;
 
+      return { draft: draftOf(source), file, minutes: readingTime({ body }).minutes };
+    });
+
+    // Without this, a collection of nothing but drafts would pass the loop below while
+    // the floor — the half that catches a counting bug — judged no article at all. It
+    // does not catch a partial exclusion (three of four counted is still green), which
+    // is why the membership the count depends on has its own table above.
+    expect(rows.filter((row) => !row.draft).length).toBeGreaterThanOrEqual(3);
+
+    for (const { draft, file, minutes } of rows) {
       expect(plausible(minutes, { draft }), `${file} → ${minutes} min (draft: ${draft})`).toBe(true);
     }
   });
