@@ -9,7 +9,7 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
-    "preeditorial": "npm run build",
+    "preeditorial": "npm run build -w @profause-web/shared && npm run build",
     "editorial": "node dist/cli.js",
     "check": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
