@@ -69,14 +69,16 @@ export default defineConfig({
     // **a page that says `noindex` must not be invited by the sitemap**, because a
     // sitemap entry and a `noindex` are two instructions to the same crawler and the
     // site does not get to choose which one it resolves. So `/search` is excluded here
-    // while it carries `robots="noindex, follow"`, and `/admin` is excluded here because
-    // it will carry `robots="noindex, nofollow"` (F21); until that lands it is a
-    // dashboard with no meta, excluded because `public/robots.txt` disallows it.
+    // while it carries `robots="noindex, follow"`.
     //
-    // `/keystatic` is excluded for a third reason: the editor is dev-only, so a
+    // `/keystatic` is excluded for a different reason: the editor is dev-only, so a
     // production build that emitted the route would be a defect, and this filter is the
     // second half of the guard that keeps it out — `scripts/verify/keystatic.mjs`
     // asserts both the missing route and its absence here.
+    //
+    // There is no `/admin` clause: the dashboard is deleted, not deprecated (ADR-006),
+    // and a route that came back would be caught by the gate rather than by a filter
+    // line that a deletion commit can take with it.
     //
     // Either way the exclusion is checked rather than trusted: `scripts/verify/build.mjs`
     // reads each built page's robots meta and the `Disallow:` lines out of the built
@@ -89,10 +91,7 @@ export default defineConfig({
       filter: (page) => {
         const { pathname } = new URL(page);
         return (
-          !page.endsWith('/404') &&
-          pathname !== '/search' &&
-          !pathname.startsWith('/admin') &&
-          !pathname.startsWith('/keystatic')
+          !page.endsWith('/404') && pathname !== '/search' && !pathname.startsWith('/keystatic')
         );
       },
     }),

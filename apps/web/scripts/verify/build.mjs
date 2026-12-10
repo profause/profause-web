@@ -3,6 +3,12 @@
  *
  * Usage: node apps/web/scripts/verify/build.mjs [distDir] [contentDir]
  *
+ * Run it from the repository root: the defaults are repo-relative, so a run from
+ * `apps/web` resolves them to `apps/web/apps/web/dist` and finds nothing — today an
+ * uncaught `ENOENT` with no assertion text, and a named `FAIL` once F31's guard lands.
+ * When a control fails without a `FAIL` line naming an assertion, check that the
+ * harness found the artefact before reading the exit code.
+ *
  * Checks the artifacts, not the source: what was built must match what the content
  * files say is publishable, and what it says about itself must be consistent.
  *
@@ -663,6 +669,85 @@ check(
     'search: the no-JavaScript message links both archives',
     /href="\/blog"/.test(noscript) && /href="\/projects"/.test(noscript),
     `blog=${/href="\/blog"/.test(noscript)} projects=${/href="\/projects"/.test(noscript)}`,
+  );
+}
+
+// 15. The admin surface is gone for good (ADR-006, P4R-01). These two assertions are
+// what make the deletion permanent instead of one commit someone can quietly reverse:
+// a route that comes back is caught by its path, and a browser Firebase SDK that comes
+// back is caught by the string its imports leave in the code the build emits. Both read
+// the artefact, so neither can be satisfied by a source tree that merely agrees with
+// itself — and the page↔sitemap rules above are what then catch a reintroduced `/admin`
+// page by what the page says about itself, without a filter clause naming it.
+//
+// Each assertion's check name is its stable id (`no dist/admin path`,
+// `no firebase in emitted script`): a control pastes the line that fired, not an exit
+// code, and `/admin` planted in `dist` trips two assertions on a tree that has both.
+{
+  const emittedFiles = walk(distDir);
+  const relativeToDist = (file) => relative(distDir, file).replaceAll('\\', '/');
+
+  // The route, as a path prefix rather than one file: `dist/admin/index.html` is the
+  // shape today, but a nested page or a chunk under it is the same defect.
+  const adminPaths = emittedFiles
+    .map(relativeToDist)
+    .filter((path) => path === 'admin' || path.startsWith('admin/'));
+  check(
+    'no dist/admin path',
+    adminPaths.length === 0,
+    adminPaths.length === 0
+      ? 'absent, as a deleted dashboard must be'
+      : `emitted: ${adminPaths.join(', ')}`,
+  );
+
+  // The SDK, in **script scope**: every emitted `.js` file and every executable inline
+  // `<script>` body. The scope is a claim about the question ("is a browser SDK
+  // bundled?"), not a convenience: this site's own copy names "Firebase Hosting" as a
+  // technology in five emitted files, so a site-wide scan could only go green by
+  // deleting the sentence that describes the owner's project. The prose control — a
+  // planted page saying "Firebase" in text — is what proves text stays out of scope.
+  //
+  // Matching is case-insensitive because an inlined env script spells its identifiers
+  // `PUBLIC_FIREBASE_*`, `AIza…` keys aside. Bodies typed `application/ld+json` are
+  // excluded: that is an article's own prose in a script tag, so an article about
+  // Firebase would otherwise fail a gate about bundled code.
+  const scriptBodies = [];
+  for (const file of emittedFiles.filter((name) => name.endsWith('.js'))) {
+    scriptBodies.push({ where: relativeToDist(file), body: readFileSync(file, 'utf8') });
+  }
+  for (const file of emittedFiles.filter((name) => name.endsWith('.html'))) {
+    const html = readFileSync(file, 'utf8');
+    for (const [, attrs, body] of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)) {
+      // An external script is the `.js` sweep's subject, not a second copy of it.
+      if (/\bsrc\s*=/.test(attrs)) continue;
+      const type = /\btype\s*=\s*["']([^"']*)["']/.exec(attrs)?.[1].toLowerCase();
+      if (type !== undefined && type !== 'module' && !type.includes('javascript')) continue;
+      // An emptied body is a `<script>` tag and nothing else. Counting tags rather than
+      // content let the assertion below pass over a `dist` whose 67 inline bodies had
+      // all been stripped — the vacuity it exists to catch.
+      if (body.trim() === '') continue;
+      scriptBodies.push({ where: `${relativeToDist(file)} (inline script)`, body });
+    }
+  }
+
+  // A scan over zero bodies would be the fails-open shape this gate exists to remove,
+  // and today it is not hypothetical: after P4R-01 the site emits no `.js` file at all
+  // and every script is inline.
+  check(
+    'the script scan reads scripts (a pass must not mean zero)',
+    scriptBodies.length > 0,
+    `${scriptBodies.filter(({ where }) => !where.endsWith('(inline script)')).length} .js file(s), ${
+      scriptBodies.filter(({ where }) => where.endsWith('(inline script)')).length
+    } inline script(s)`,
+  );
+
+  const mentionFirebase = scriptBodies.filter(({ body }) => /firebase/i.test(body));
+  check(
+    'no firebase in emitted script',
+    mentionFirebase.length === 0,
+    mentionFirebase.length === 0
+      ? `${scriptBodies.length} script bodies scanned`
+      : `found in ${mentionFirebase.map(({ where }) => where).join(', ')}`,
   );
 }
 
