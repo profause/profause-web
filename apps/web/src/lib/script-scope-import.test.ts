@@ -165,6 +165,40 @@ describe('script scope', () => {
     expect(gone.get('no external script src')?.detail).toContain('dist has no _astro/probe-src.js');
   });
 
+  it('treats a relative src as same-origin when it resolves to an emitted file', () => {
+    // F52: the origin rule must resolve the reference against the page, not read its
+    // spelling. Both ids are asserted because the old spelling test red the first and the
+    // resolvability rule passed the same tag.
+    const relative = checks(
+      fixture({
+        'blog/probe.html': page('<script src="../../_astro/ok.js"></script>'),
+        '_astro/ok.js': 'export const sameOrigin = 1;\n',
+      }),
+    );
+    expect(relative.get('no script tag loads from another origin')?.ok).toBe(true);
+    expect(relative.get('no external script src')?.ok).toBe(true);
+  });
+
+  it('keeps a protocol-relative src red on both ids', () => {
+    // The neighbour that a regex widened to accept relative paths would have blessed.
+    const protocolRelative = checks(
+      fixture({ 'index.html': page('<script src="//evil.example/x.js"></script>') }),
+    );
+    expect(protocolRelative.get('no script tag loads from another origin')?.ok).toBe(false);
+    expect(protocolRelative.get('no external script src')?.ok).toBe(false);
+  });
+
+  it('names the page itself when a src resolves to it', () => {
+    const query = checks(fixture({ 'blog/probe2.html': page('<script src="?q=1"></script>') }));
+    // Same origin, so the origin id stays silent; a page is not a script, and the detail
+    // must name what it resolved to rather than call the file absent.
+    expect(query.get('no script tag loads from another origin')?.ok).toBe(true);
+    expect(query.get('no external script src')?.ok).toBe(false);
+    expect(query.get('no external script src')?.detail).toContain(
+      'which resolves to the page itself (blog/probe2.html)',
+    );
+  });
+
   it('leaves a legitimate module body green beside a planted sdk body', () => {
     const mixed = checks(
       fixture({
