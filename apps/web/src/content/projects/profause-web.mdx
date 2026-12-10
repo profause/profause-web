@@ -38,9 +38,8 @@ way down:
   reason it is the documented fallback rather than the normal path.
 - Security rules deny every client write, so a review action arrives out of band with Admin SDK
   credentials — from the owner's machine or the Firebase Console — and never from the site.
-- Publishing requires a slug, so a publish action that skipped the editorial step cannot
-  produce a URL; a Console write is the one path that can skip that check, and the second
-  reason it is the fallback.
+- Publishing requires a slug, so an editorial publish produces no URL without one; a Console
+  write is the one path that can skip that check, and the second reason it is the fallback.
 
 The rule I keep coming back to is that no code path may set `published` on its own. A
 scheduled function that quietly promoted items would make the review queue decorative.

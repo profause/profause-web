@@ -41,5 +41,5 @@ New items land in `pending_review` and stay there. The queue shows status, sourc
 source health; each action writes an append-only review event recording who did it and whether it
 came from the local editorial CLI or the Console; publishing requires a slug. Review runs from the
 owner's machine and never from a page on the site — the site has no sign-in, every client write is
-denied by the rules — so the invariants live in three testable places instead of one page: the
-schema, the state transitions, and the rules.
+denied by the rules — so the invariants sit in the schema and in the rules rather than in a page, and
+the transitions between statuses are the part whose tests are still to come.
