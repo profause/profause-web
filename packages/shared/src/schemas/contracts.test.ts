@@ -35,6 +35,14 @@ const newsItemKeysMatch: SameKeys<keyof NewsItemParsed, keyof NewsItem> = true;
 const reviewEventKeysMatch: SameKeys<keyof ReviewEventParsed, keyof ReviewEvent> = true;
 
 /**
+ * Key parity says nothing about the *values*: widening `ReviewEvent['via']` to
+ * `ReviewVia | 'dashboard'` leaves every key where it was, and `const asContract:
+ * ReviewEvent = parsed` only checks the narrow direction (a wider interface still accepts
+ * the parsed event). This pins the value axis to the union the schema validates against.
+ */
+const viaMatchesReviewVia: SameKeys<NonNullable<ReviewEvent['via']>, ReviewVia> = true;
+
+/**
  * `reviewVias` is declared `satisfies readonly ReviewVia[]`, which only proves the list
  * has no member outside the union. This closes the other direction, so a member added to
  * `ReviewVia` without the list (or the reverse) fails to compile.
@@ -227,8 +235,10 @@ describe('review event schema', () => {
     });
     const asContract: ReviewEvent = parsed;
     expect(asContract.via).toBe('editorial-cli');
-    // Fails at compile time (reviewEventKeysMatch above) when the two shapes drift.
+    // Fails at compile time when the shapes drift: keys, the `via` value axis, and the
+    // union the runtime list covers.
     expect(reviewEventKeysMatch).toBe(true);
+    expect(viaMatchesReviewVia).toBe(true);
     expect(reviewViasCoverTheUnion).toBe(true);
   });
 });

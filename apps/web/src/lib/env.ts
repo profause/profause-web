@@ -12,8 +12,6 @@ import { z } from 'zod';
  */
 export const publicEnvSchema = z.object({});
 
-export type PublicEnv = z.infer<typeof publicEnvSchema>;
-
 /**
  * Every key the browser bundle may carry. Empty, and asserted empty in
  * `env.example.test.ts` rather than inferred from a loop that would pass over nothing.
