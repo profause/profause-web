@@ -13,6 +13,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { href: '/projects', label: 'Projects' },
   { href: '/blog', label: 'Blog' },
   { href: '/news', label: 'News' },
+  { href: '/search', label: 'Search' },
 ];
 
 /** True when `pathname` is the item or a route beneath it (`/blog/astro` marks Blog). */

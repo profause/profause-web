@@ -47,7 +47,7 @@ share the same check.
 | `npm test`                                | Vitest in every workspace                                                           |
 | `npm run verify`                          | `format:check` + `lint` + `check` + `test` + `build` + `render-gate` — the gate     |
 | `npm -w apps/web run render-gate`         | Two builds: every entry must render, and a deliberately broken probe must not       |
-| `npm -w apps/web run check:browser`       | axe, keyboard, responsive, theme and links in a real browser — see below            |
+| `npm -w apps/web run check:browser`       | axe, keyboard, search, responsive, theme and links in a real browser — see below    |
 
 Run a single workspace with `-w`, for example `npm -w apps/web run build`.
 
@@ -63,10 +63,12 @@ if the working tree differs from what it found.
 
 ### Browser checks
 
-`npm -w apps/web run check:browser` runs the five scripts in `apps/web/scripts/verify/` against the
-built site in a real browser — axe in both colour schemes, keyboard navigation, responsive layout at
-320/375/768/1280 px, the theme toggle, and every internal link — and prints one PASS/FAIL line per
-assertion.
+`npm -w apps/web run check:browser` runs the six scripts in `apps/web/scripts/verify/` against the
+built site in a real browser — axe in both colour schemes, keyboard navigation, the search combobox,
+responsive layout at 320/375/768/1280 px, the theme toggle, and every internal link — and prints one
+PASS/FAIL line per assertion. `search.mjs` re-runs axe with the result listbox open, because the
+standard sweep only ever sees `/search` in its empty state, where the options and the live region are
+not in the DOM yet.
 
 ```bash
 npx playwright install chromium   # once per machine or CI image; Chromium is the only browser driven
@@ -75,8 +77,8 @@ npm -w apps/web run check:browser # optional: name routes, e.g. -- /blog/tags/ty
 ```
 
 It needs **port 5599** (it serves `apps/web/dist` with `astro preview` on `localhost`, not
-`127.0.0.1`, and fails fast if something already answers there). Measured here: **about 21 seconds**
-end to end, 20 routes, 188 assertions and one deliberate `SKIP` — the `/about/` trailing-slash
+`127.0.0.1`, and fails fast if something already answers there). Measured here: **about 24 seconds**
+end to end, 22 routes, 224 assertions and one deliberate `SKIP` — the `/about/` trailing-slash
 redirect belongs to `firebase.json`, not to the app. It is **not** part of `npm run verify`, which has
 to run hermetically on a machine with no browser installed.
 

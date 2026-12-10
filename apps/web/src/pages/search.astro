@@ -1,0 +1,46 @@
+---
+/**
+ * Search page (P3-06).
+ *
+ * The page is a shell: an input, a live region and a listbox, all filled by
+ * `SearchBox.astro`'s island from `/search-index.json`. There is no server here — the
+ * site is `output: 'static'` (ADR-001) — so with JavaScript off the input does nothing,
+ * which is why the `<noscript>` block names that and links the two archives rather than
+ * leaving a person on a locked-down browser at a dead end.
+ *
+ * `robots="noindex, follow"` is deliberate, and the two halves are not the same
+ * decision: `noindex` because a search page has no content of its own (a crawler would
+ * index an empty shell that only works with JavaScript), `follow` because its links to
+ * articles are the one thing a crawler can usefully take from it. The page is excluded
+ * from the sitemap for the same reason and **not** disallowed in `robots.txt`: a
+ * disallowed URL is never fetched, so its `noindex` would never be read, and the page
+ * would stay indexed from inbound links with nothing telling anyone to drop it.
+ * `scripts/verify/build.mjs` asserts all three sides.
+ */
+import BaseLayout from '../layouts/BaseLayout.astro';
+import SearchBox from '../components/SearchBox.astro';
+---
+
+<BaseLayout
+  title="Search"
+  description="Search every published article and project on the site."
+  robots="noindex, follow"
+>
+  <h1 class="text-3xl font-semibold tracking-tight sm:text-4xl">Search</h1>
+  <p class="text-ink-muted mt-4 max-w-prose text-lg">
+    Every published article and project, matched on title, summary, tags and body text. Type to see
+    matches; use the arrow keys to pick one and Enter to open it.
+  </p>
+
+  <div class="mt-8">
+    <SearchBox />
+  </div>
+
+  <noscript>
+    <p class="text-ink-muted mt-8 max-w-prose">
+      Search needs JavaScript: the index is a file the browser fetches and matches against as you
+      type. The archives are plain pages and work without it —<a href="/blog">all articles</a> and{' '}
+      <a href="/projects">all projects</a>.
+    </p>
+  </noscript>
+</BaseLayout>

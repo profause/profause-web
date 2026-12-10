@@ -6,26 +6,57 @@ import { themeInitScript } from '../lib/theme';
 import { canonicalUrl, openGraph, serializeJsonLd } from '../lib/seo';
 import { SITE } from '../lib/site';
 
-interface Props {
+interface BaseProps {
   /** Page title without the site name. Omit on the home page. */
   title?: string;
   /** Page description; defaults to the site description. */
   description?: string;
   /** Skips the shell and the SEO block (nothing uses it yet; kept for embeds). */
   bare?: boolean;
-  /** Keep the page out of search results (the 404 page). */
-  noindex?: boolean;
   /** Open Graph object type; article pages pass `article`. */
   ogType?: 'website' | 'article';
   /** Structured data for this page, serialised by `serializeJsonLd`. */
   jsonLd?: unknown;
 }
 
+/**
+ * Indexability is two questions, not one, and the props answer them separately.
+ *
+ * `noindex` means "this is not a real page" — the 404 route. It emits the meta and
+ * deliberately **drops the canonical**, because pointing a canonical at a 404 tells a
+ * crawler the address is real, which is the opposite of what the meta says.
+ *
+ * `robots` means "this is a real page that must not be indexed" — `/search`, whose
+ * result list has no content of its own but whose URL is genuinely served. It emits the
+ * meta **and keeps the self-canonical**, so the page stays inside the same consolidation
+ * as the rest of the site; the site's own sitemap filter and `robots.txt` are asserted
+ * against this in `scripts/verify/build.mjs`.
+ *
+ * The two are mutually exclusive by type: a page that passes both is a page-design bug
+ * (which instruction wins is not something a template should decide at runtime), so the
+ * union makes it a compile error rather than a rule to remember. `?: undefined` rather
+ * than `?: never` because `exactOptionalPropertyTypes` rejects an explicitly-passed
+ * `undefined` against `never`, and Astro hands components `undefined` in some paths.
+ */
+type IndexableProps = BaseProps & {
+  noindex?: boolean;
+  robots?: undefined;
+};
+
+type RobotsProps = BaseProps & {
+  noindex?: undefined;
+  /** Emitted verbatim as `<meta name="robots">`, e.g. `noindex, follow`. */
+  robots?: string;
+};
+
+type Props = IndexableProps | RobotsProps;
+
 const {
   title,
   description = SITE.description,
   bare = false,
   noindex = false,
+  robots,
   ogType = 'website',
   jsonLd,
 } = Astro.props;
@@ -53,11 +84,15 @@ const structuredData = jsonLd === undefined ? undefined : serializeJsonLd(jsonLd
     <script is:inline set:html={colorSchemeScript} />
     <title>{pageTitle}</title>
     <meta name="description" content={description} />
-    {
-      /* A noindex page has no canonical: pointing one at a 404 tells crawlers the
-         address is a real page, which is the opposite of what the meta says. */
-      noindex ? <meta name="robots" content="noindex" /> : <link rel="canonical" href={canonical} />
-    }
+    {/* Two different noindexes — see `Props`. `robots` is a real page that must not be
+         indexed, so it keeps its canonical; `noindex` is not a real page (the 404), so
+         it has none. A page carries at most one robots meta, asserted by build.mjs. */}
+    {robots !== undefined ? (
+      <meta name="robots" content={robots} />
+    ) : noindex ? (
+      <meta name="robots" content="noindex" />
+    ) : null}
+    {noindex ? null : <link rel="canonical" href={canonical} />}
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
 
     <meta property="og:type" content={og.type} />

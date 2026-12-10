@@ -24,6 +24,7 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
 import Prose from '../../components/Prose.astro';
 import { formatDate, toDateAttribute } from '../../lib/format';
 import { categoryHref, tagHref } from '../../lib/blog-urls';
+import { assertFlatEntryIds } from '../../lib/entry-routes';
 import {
   adjacentPosts,
   publishedPosts,
@@ -34,7 +35,10 @@ import {
 import { articleJsonLd } from '../../lib/seo';
 
 export const getStaticPaths = (async () => {
-  const articles = publishedPosts(await getCollection('blog'));
+  const entries = await getCollection('blog');
+  // A nested entry cannot become a `[slug]` route; see `src/lib/entry-routes.ts` (F24).
+  assertFlatEntryIds('blog', entries);
+  const articles = publishedPosts(entries);
 
   return articles.map((entry) => {
     const { previous, next } = adjacentPosts(entry, articles);

@@ -1,0 +1,378 @@
+---
+/**
+ * Site search (P3-06 frontend half): a combobox over the build-time index.
+ *
+ * Vanilla TypeScript in an Astro `<script>` island, deliberately: React enters the tree
+ * for P3-04's dev-only Keystatic admin and must not reach the public site, so this is a
+ * module the bundler ships and the browser runs — no framework runtime, no hydration.
+ *
+ * What the component does **not** do: rank, filter, fold or decide what is indexed. All
+ * of that is `src/lib/content/search.ts` (`searchIndex`), which the browser imports
+ * directly so the page and its tests run the same function. This file turns three
+ * results into DOM, three states into three presentations, and keys into navigation.
+ *
+ * The three states are distinct by contract:
+ *   - empty query: nothing at all — no list, no message, no text in the live region;
+ *   - no matches: a message, in the live region, naming the query;
+ *   - results: a listbox of options, each showing title, summary and kind.
+ *
+ * Accessibility notes that are load-bearing rather than decorative:
+ *   - `aria-activedescendant` on the input, not focus, moves through the options: the
+ *     combobox pattern keeps focus in the text field so typing never loses the caret.
+ *     The options are therefore `tabindex="-1"` — they are reachable by arrow keys, not
+ *     by Tab, which is what keeps Tab leaving the field rather than walking the list.
+ *   - The result count is announced by **one** polite region per page, and it is
+ *     debounced: a count that changes on every keystroke is spam (Modern Web Guidance,
+ *     "Live Regions"). The no-match message and the empty state are written to the same
+ *     region immediately, because they are messages rather than counts.
+ *   - Document strings are interpolated with `textContent`, never `innerHTML`: the index
+ *     is built from content files today, and a component that is safe only while its
+ *     input is trusted is one refactor away from not being safe.
+ */
+---
+
+<div class="search" data-search data-search-state="idle">
+  <label class="search__label" for="site-search">
+    Search articles and projects
+  </label>
+  <input
+    id="site-search"
+    class="search__input"
+    type="search"
+    role="combobox"
+    aria-expanded="false"
+    aria-controls="search-results"
+    aria-autocomplete="list"
+    autocomplete="off"
+    autocapitalize="off"
+    spellcheck="false"
+    data-search-input
+  />
+  <ul
+    id="search-results"
+    class="search__list"
+    role="listbox"
+    aria-label="Search results"
+    data-search-list
+    hidden
+  ></ul>
+  <p
+    class="search__status"
+    role="status"
+    aria-live="polite"
+    aria-atomic="true"
+    data-search-status
+  ></p>
+</div>
+
+<style>
+  .search {
+    position: relative;
+    max-width: 40rem;
+  }
+
+  .search__label {
+    display: block;
+    margin-bottom: 0.5rem;
+    font-weight: 600;
+  }
+
+  .search__input {
+    width: 100%;
+    padding: 0.625rem 0.75rem;
+    font: inherit;
+    color: var(--app-ink);
+    background-color: var(--app-surface);
+    border: 1px solid var(--app-border-strong);
+    border-radius: var(--app-radius);
+  }
+
+  .search__input:focus-visible {
+    outline: 2px solid var(--app-focus);
+    outline-offset: 1px;
+  }
+
+  .search__list {
+    position: absolute;
+    z-index: 10;
+    right: 0;
+    left: 0;
+    max-height: 22rem;
+    margin: 0.25rem 0 0;
+    padding: 0.25rem;
+    overflow-y: auto;
+    list-style: none;
+    background-color: var(--app-canvas);
+    border: 1px solid var(--app-border-strong);
+    border-radius: var(--app-radius);
+    box-shadow: 0 8px 24px rgb(2 6 23 / 12%);
+  }
+
+  /* `[hidden]` loses to a `display` from a utility class in some resets; the list is
+     hidden far more often than it is shown, so it says so explicitly. */
+  .search__list[hidden] {
+    display: none;
+  }
+
+  .search__option {
+    display: grid;
+    gap: 0.125rem;
+    padding: 0.5rem 0.625rem;
+    color: var(--app-ink);
+    text-decoration: none;
+    border-radius: var(--app-radius-sm);
+  }
+
+  .search__option[aria-selected='true'] {
+    background-color: var(--app-accent-subtle);
+  }
+
+  .search__kind {
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    color: var(--app-ink-muted);
+    text-transform: uppercase;
+  }
+
+  .search__title {
+    font-weight: 600;
+  }
+
+  .search__summary {
+    font-size: 0.875rem;
+    color: var(--app-ink-muted);
+  }
+
+  .search__status {
+    min-height: 1.5rem;
+    margin-top: 0.5rem;
+    color: var(--app-ink-muted);
+  }
+</style>
+
+<script>
+  import { searchIndex, type SearchIndex, type SearchResult } from '../lib/content/search';
+
+  /** Where the build wrote the index. One fetch per page, and only on this page. */
+  const INDEX_URL = '/search-index.json';
+  /** More than this and the list stops being a suggestion list and becomes a page. */
+  const MAX_RESULTS = 8;
+  /**
+   * A result count that changes on every keystroke is noise for a screen-reader user.
+   * Messages (no matches, unavailable) skip the delay: they are answers, not counts.
+   */
+  const ANNOUNCE_DELAY_MS = 120;
+
+  const root = document.querySelector<HTMLElement>('[data-search]');
+  const input = document.querySelector<HTMLInputElement>('[data-search-input]');
+  const list = document.querySelector<HTMLUListElement>('[data-search-list]');
+  const status = document.querySelector<HTMLParagraphElement>('[data-search-status]');
+
+  if (root !== null && input !== null && list !== null && status !== null) {
+    /** The index is fetched on the first keystroke, not on load: a visit to /search
+        that types nothing costs nothing. The promise is the cache — one request. */
+    let loading: Promise<SearchIndex> | null = null;
+    let results: SearchResult[] = [];
+    let active = -1;
+    let announceTimer: ReturnType<typeof setTimeout> | undefined;
+    let sequence = 0;
+
+    const load = (): Promise<SearchIndex> => {
+      loading ??= fetch(INDEX_URL, { headers: { accept: 'application/json' } }).then(
+        async (response) => {
+          if (!response.ok) {
+            throw new Error(`${INDEX_URL} answered ${response.status}`);
+          }
+          return (await response.json()) as SearchIndex;
+        },
+      );
+      // A rejected promise is not a cache: a later keystroke retries rather than
+      // replaying the failure for the rest of the visit.
+      loading.catch(() => {
+        loading = null;
+      });
+      return loading;
+    };
+
+    const setStatus = (text: string, immediate: boolean): void => {
+      if (announceTimer !== undefined) {
+        clearTimeout(announceTimer);
+        announceTimer = undefined;
+      }
+      if (immediate) {
+        status.textContent = text;
+        return;
+      }
+      announceTimer = setTimeout(() => {
+        status.textContent = text;
+        announceTimer = undefined;
+      }, ANNOUNCE_DELAY_MS);
+    };
+
+    const options = (): HTMLAnchorElement[] => [
+      ...list.querySelectorAll<HTMLAnchorElement>('[role="option"]'),
+    ];
+
+    const setActive = (index: number): void => {
+      const all = options();
+      active = index;
+      all.forEach((option, position) => {
+        option.setAttribute('aria-selected', String(position === index));
+      });
+      const current = all[index];
+      if (current === undefined) {
+        input.removeAttribute('aria-activedescendant');
+        return;
+      }
+      input.setAttribute('aria-activedescendant', current.id);
+      current.scrollIntoView({ block: 'nearest' });
+    };
+
+    const close = (): void => {
+      list.hidden = true;
+      input.setAttribute('aria-expanded', 'false');
+      setActive(-1);
+    };
+
+    const open = (): void => {
+      list.hidden = false;
+      input.setAttribute('aria-expanded', 'true');
+    };
+
+    const optionNode = (entry: SearchResult, index: number): HTMLLIElement => {
+      const item = document.createElement('li');
+      // The wrapper is presentational so the listbox owns the options directly.
+      item.setAttribute('role', 'presentation');
+
+      const link = document.createElement('a');
+      // The href comes from the index, which built it from the entry — the component
+      // does not compose routes.
+      link.href = entry.href;
+      link.id = `search-option-${index}`;
+      link.className = 'search__option';
+      link.setAttribute('role', 'option');
+      link.setAttribute('aria-selected', 'false');
+      // Arrow keys move `aria-activedescendant`; Tab must leave the field.
+      link.tabIndex = -1;
+
+      const kind = document.createElement('span');
+      kind.className = 'search__kind';
+      kind.textContent = entry.kind === 'article' ? 'Article' : 'Project';
+
+      const title = document.createElement('span');
+      title.className = 'search__title';
+      title.textContent = entry.title;
+
+      const summary = document.createElement('span');
+      summary.className = 'search__summary';
+      summary.textContent = entry.summary;
+
+      link.append(kind, title, summary);
+      item.append(link);
+      return item;
+    };
+
+    const render = (documents: readonly SearchResult[]): void => {
+      list.replaceChildren(...documents.map((entry, index) => optionNode(entry, index)));
+      active = -1;
+      input.removeAttribute('aria-activedescendant');
+    };
+
+    const countLabel = (count: number, query: string): string =>
+      `${count} ${count === 1 ? 'result' : 'results'} for “${query}”`;
+
+    const search = async (): Promise<void> => {
+      const query = input.value.trim();
+      const mine = ++sequence;
+
+      if (query === '') {
+        results = [];
+        render([]);
+        close();
+        root.dataset.searchState = 'idle';
+        setStatus('', true);
+        return;
+      }
+
+      let index: SearchIndex;
+      try {
+        index = await load();
+      } catch {
+        results = [];
+        render([]);
+        close();
+        root.dataset.searchState = 'unavailable';
+        setStatus('Search is unavailable right now. The archive is still linked below.', true);
+        return;
+      }
+
+      // A slower fetch may resolve after a newer keystroke; the newer one wins.
+      if (mine !== sequence) return;
+
+      results = searchIndex(index, query, { limit: MAX_RESULTS });
+
+      // F28 changes this call to `{ results, total }`, and the announcement below to the
+      // true total with the shown count when the limit binds ("12 matches, showing 10").
+      // Until that lands this is the honest number available: `results.length` is every
+      // match only while fewer than MAX_RESULTS of them exist.
+      if (results.length === 0) {
+        render([]);
+        close();
+        root.dataset.searchState = 'empty';
+        setStatus(`No pages match “${query}”.`, true);
+        return;
+      }
+
+      render(results);
+      open();
+      root.dataset.searchState = 'results';
+      setStatus(countLabel(results.length, query), false);
+    };
+
+    input.addEventListener('input', () => {
+      void search();
+    });
+
+    input.addEventListener('keydown', (event) => {
+      // Enter during IME composition is the candidate key, not a navigation.
+      if (event.isComposing) return;
+
+      if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        if (list.hidden && results.length > 0) open();
+        setActive(Math.min(active + 1, results.length - 1));
+        return;
+      }
+
+      if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        setActive(Math.max(active - 1, 0));
+        return;
+      }
+
+      if (event.key === 'Enter') {
+        const chosen = results[active];
+        if (chosen === undefined) return;
+        event.preventDefault();
+        window.location.assign(chosen.href);
+        return;
+      }
+
+      if (event.key === 'Escape' && !list.hidden) {
+        // Prevented so the field keeps its text: Escape closes the list, it does not
+        // clear the query the visitor typed.
+        event.preventDefault();
+        close();
+      }
+    });
+
+    // Focus leaving the combobox closes it; focus moving onto an option does not, which
+    // is what lets a click on a result navigate instead of dismissing the list first.
+    root.addEventListener('focusout', (event) => {
+      const next = event.relatedTarget;
+      if (next instanceof Node && root.contains(next)) return;
+      close();
+    });
+  }
+</script>

@@ -8,6 +8,15 @@
  * critical/serious violation. The `color-contrast` rule is reported separately so a
  * "0 critical" result cannot hide a contrast regression behind an unrelated rule.
  *
+ * `landmark-*` violations fail at **any** impact, which is the one place this file is
+ * stricter than "critical or serious". F21 was exactly that class and it went green here
+ * for months: `/admin` nested a `<main>` inside `BaseLayout`'s, axe reported three
+ * `moderate` landmark rules, and a harness that only counts serious ones called it a
+ * pass. The impact of a landmark rule describes how the markup confuses assistive
+ * technology, not whether a page is wrong — two `main` landmarks is never a judgement
+ * call. This is deliberately not "fail on every moderate": that would red the build on
+ * rules nobody has triaged, which is a different decision and not this one.
+ *
  * Requires `playwright` and `@axe-core/playwright`, which are exact-pinned
  * `devDependencies` of `apps/web`; the browser itself comes from
  * `npx playwright install chromium` (README, "Browser checks").
@@ -46,15 +55,19 @@ for (const scheme of ['light', 'dark']) {
       (violation) => violation.impact === 'critical' || violation.impact === 'serious',
     );
     const contrast = results.violations.filter((violation) => violation.id === 'color-contrast');
+    // Any impact: see the docstring. A landmark rule firing is a structural defect, and
+    // its impact being `moderate` is why this file used to miss it.
+    const landmark = results.violations.filter((violation) => violation.id.startsWith('landmark-'));
     const statusOk = status === 200 || status === 404;
-    if (serious.length > 0 || contrast.length > 0 || !statusOk) {
+    if (serious.length > 0 || contrast.length > 0 || landmark.length > 0 || !statusOk) {
       failures += 1;
     }
 
     console.log(
-      `${serious.length === 0 && statusOk ? 'PASS' : 'FAIL'} ${scheme.padEnd(5)} ${route} ` +
-        `status=${status} violations=${results.violations.length} serious=${serious.length} ` +
-        `contrast=${contrast.length} nodes=${results.violations.reduce((sum, v) => sum + v.nodes.length, 0)}`,
+      `${serious.length === 0 && contrast.length === 0 && landmark.length === 0 && statusOk ? 'PASS' : 'FAIL'} ` +
+        `${scheme.padEnd(5)} ${route} status=${status} violations=${results.violations.length} ` +
+        `serious=${serious.length} contrast=${contrast.length} landmark=${landmark.length} ` +
+        `nodes=${results.violations.reduce((sum, v) => sum + v.nodes.length, 0)}`,
     );
     for (const violation of results.violations) {
       console.log(`  - [${violation.impact}] ${violation.id}: ${violation.help}`);

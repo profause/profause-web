@@ -260,8 +260,21 @@ check(
   `${sitemapUrls.size} URLs`,
 );
 
+/**
+ * Pages that are exempt from the sitemap rule below, named so the exemption is a
+ * decision rather than an accident of a loop that starts at `index.html`.
+ *
+ * `404.html` carries `noindex` **and** matches `Disallow: /404`, which is exactly the
+ * combination the rule fails — and it is right for a status page: a URL that always
+ * answers 404 has no indexing path, so the `Disallow:` line neither helps nor hurts.
+ * For a real page the same pair is the one thing worse than either instruction alone,
+ * because a disallowed URL is never fetched and its meta is therefore never read.
+ * The 404's own assertions are section 6.
+ */
+const STATUS_PAGES = new Set(['404.html']);
+
 const pageRoutes = builtPages
-  .filter((page) => page !== '404.html')
+  .filter((page) => !STATUS_PAGES.has(page))
   .map((page) => {
     const route = page.replace(/index\.html$/, '').replace(/\/$/, '');
     return route === '' ? '/' : `/${route}`;
@@ -276,14 +289,42 @@ for (const route of pageRoutes) {
   check(`${route}: canonical is the served URL`, canonical === expected, canonical || 'missing');
   check(`${route}: og:url matches the canonical`, ogUrl === canonical, ogUrl || 'missing');
   check(`${route}: no canonical ends in .html`, !canonical.endsWith('.html'), canonical);
-  const isContent = !disallowed.some((prefix) => route.startsWith(prefix));
+
+  // The sitemap instruction is read out of the page, not out of a list of routes: the
+  // page says `noindex` or it does not, and that is the half the sitemap must agree
+  // with. Deriving it from `robots.txt` alone was wrong in both directions — it demanded
+  // that `/search` be listed (a page robots.txt has no reason to disallow) and it would
+  // have accepted a listed page whose own meta says "do not index this".
+  const robotsMetas = [...html.matchAll(/<meta name="robots" content="([^"]*)"/g)];
+  const robotsMeta = robotsMetas[0]?.[1];
+  const saysNoindex = robotsMeta !== undefined && /\bnoindex\b/.test(robotsMeta);
+  const blocked = disallowed.some((prefix) => route.startsWith(prefix));
   check(
-    isContent
-      ? `${route}: is listed in the sitemap`
-      : `${route}: stays out of the sitemap (robots.txt disallows it)`,
-    isContent ? sitemapUrls.has(expected) : !sitemapUrls.has(expected),
-    expected,
+    `${route}: carries at most one robots meta`,
+    robotsMetas.length <= 1,
+    `${robotsMetas.length} found`,
   );
+
+  if (saysNoindex) {
+    check(
+      `${route}: a noindex page must not be listed in the sitemap`,
+      !sitemapUrls.has(expected),
+      `${expected}${sitemapUrls.has(expected) ? ' is listed' : ''}`,
+    );
+    check(
+      `${route}: a noindex page must not be disallowed by robots.txt`,
+      !blocked,
+      `meta "${robotsMeta}", disallowed by ${disallowed.filter((prefix) => route.startsWith(prefix)).join(', ')}`,
+    );
+  } else {
+    check(
+      blocked
+        ? `${route}: stays out of the sitemap (robots.txt disallows it)`
+        : `${route}: is listed in the sitemap`,
+      blocked ? !sitemapUrls.has(expected) : sitemapUrls.has(expected),
+      expected,
+    );
+  }
 }
 
 // 6. The 404 page must be indexable-never and canonical-free.
@@ -504,6 +545,125 @@ check(
   forbidden.length === 0,
   forbidden.map((path) => path).join(', '),
 );
+
+// 13. The search index endpoint (P3-06). This file is invisible to every other check
+// here, which is why it needs its own: the page walk above looks for `index.html`,
+// `@astrojs/sitemap` skips non-page routes, and the link sweep follows `href`s — so if
+// `dist/search-index.json` stopped being emitted, every other assertion would stay green
+// while the combobox searched nothing. The expectation is read from the entries on disk
+// rather than from a count, so the render gate's draft probes (which add an entry with
+// `draft: true`) change both sides of the comparison instead of failing it.
+{
+  const indexPath = join(distDir, 'search-index.json');
+  const emitted = existsSync(indexPath);
+  check(
+    'search-index.json: the endpoint emitted a file',
+    emitted,
+    emitted ? relative(distDir, indexPath) : 'missing — the combobox would search nothing',
+  );
+
+  let index = null;
+  if (emitted) {
+    try {
+      index = JSON.parse(readFileSync(indexPath, 'utf8'));
+    } catch (error) {
+      check('search-index.json: parses as JSON', false, `${error.name}: ${error.message}`);
+    }
+  }
+
+  const documents = Array.isArray(index?.documents) ? index.documents : null;
+  check(
+    'search-index.json: is a versioned index with documents',
+    index !== null && index.version === 1 && documents !== null,
+    index === null
+      ? 'no index'
+      : `version ${String(index.version)}, ${documents?.length ?? 'no'} documents`,
+  );
+
+  if (documents !== null) {
+    // Both directions, derived from the frontmatter: every published entry must have a
+    // document, and no draft may have one. A filter that drops everything and a filter
+    // that drops nothing are different bugs, and each fails its own assertion.
+    const entriesOf = (collection, kind) =>
+      readEntries(collection).map((entry) => ({
+        href: `/${collection}/${entry.id}`,
+        kind,
+        id: entry.id,
+        draft: entry.draft,
+      }));
+    const entries = [...entriesOf('blog', 'article'), ...entriesOf('projects', 'project')];
+    const published = entries.filter((entry) => !entry.draft);
+    const drafts = entries.filter((entry) => entry.draft);
+    const hrefs = documents.map((document) => document.href);
+    const missing = published.filter((entry) => !hrefs.includes(entry.href));
+    const leaked = drafts.filter((entry) => hrefs.includes(entry.href));
+    const duplicated = hrefs.filter((href, position) => hrefs.indexOf(href) !== position);
+    const malformed = documents.filter(
+      (document) =>
+        typeof document.title !== 'string' ||
+        document.title.trim() === '' ||
+        typeof document.summary !== 'string' ||
+        (document.kind !== 'article' && document.kind !== 'project'),
+    );
+    const wrongKind = documents.filter((document) => {
+      const expected = entries.find((entry) => entry.href === document.href);
+      return expected !== undefined && expected.kind !== document.kind;
+    });
+
+    check(
+      `search-index.json: every published entry has a document (${published.length} entries)`,
+      published.length > 0 && missing.length === 0,
+      published.length === 0
+        ? 'no published entries on disk: nothing to test with'
+        : missing.map((entry) => entry.id).join(', '),
+    );
+    check(
+      `search-index.json: no draft is indexed (${drafts.length} drafts on disk)`,
+      leaked.length === 0,
+      drafts.length === 0
+        ? 'no drafts present to test with'
+        : leaked.map((entry) => entry.id).join(', '),
+    );
+    check(
+      'search-index.json: each href appears once',
+      duplicated.length === 0,
+      [...new Set(duplicated)].join(', '),
+    );
+    check(
+      'search-index.json: every document has a title, a summary and a known kind',
+      malformed.length === 0,
+      malformed.map((document) => String(document.href)).join(', '),
+    );
+    check(
+      'search-index.json: each document knows whether it is an article or a project',
+      wrongKind.length === 0,
+      wrongKind.map((document) => `${document.href}: ${String(document.kind)}`).join(', '),
+    );
+  }
+}
+
+// 14. The search page's no-JavaScript fallback (P3-06). The page is a shell filled by an
+// island, so without JavaScript it is an input that does nothing — which is why the page
+// must say so and point at the two archives. A `<noscript>` that exists but names neither
+// archive would pass a presence check and still be a dead end.
+{
+  const html = indexHtml.get('search/index.html') ?? '';
+  const noscript = /<noscript>([\s\S]*?)<\/noscript>/.exec(html)?.[1] ?? '';
+  const text = noscript
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  check(
+    'search: the page carries a no-JavaScript message',
+    text !== '',
+    text === '' ? 'no <noscript> content' : text.slice(0, 80),
+  );
+  check(
+    'search: the no-JavaScript message links both archives',
+    /href="\/blog"/.test(noscript) && /href="\/projects"/.test(noscript),
+    `blog=${/href="\/blog"/.test(noscript)} projects=${/href="\/projects"/.test(noscript)}`,
+  );
+}
 
 console.log(
   failures === 0
