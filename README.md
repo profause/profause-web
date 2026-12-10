@@ -15,11 +15,11 @@ Status: Phases 1–4 landed; Phase 4R removes Phase 4's authentication (owner de
 
 ## Prerequisites
 
-| Tool         | Version                                                | Notes                                      |
-| ------------ | ------------------------------------------------------ | ------------------------------------------ |
-| Node.js      | `>= 22.23.4` (`.nvmrc` pins `26`; developed on 26.8.1) | `nvm use` picks up `.nvmrc`                |
-| npm          | `>= 10`                                                | npm workspaces; pnpm is not used (ADR-003) |
-| Firebase CLI | any recent version                                     | only needed for emulators and deploys      |
+| Tool         | Version                                                   | Notes                                                      |
+| ------------ | --------------------------------------------------------- | ---------------------------------------------------------- |
+| Node.js      | `>= 22.23.4` (`.nvmrc` pins `26`; developed on 26.8.1)    | `nvm use` picks up `.nvmrc`                                |
+| npm          | `>= 10`                                                   | npm workspaces; pnpm is not used (ADR-003)                 |
+| Firebase CLI | pinned: `firebase-tools` `15.39.0` (root devDependencies) | run it as `npx firebase`; needed for emulators and deploys |
 
 Cloud Functions deploy with the Node.js 22 runtime (`firebase.json`), so `apps/functions`
 declares `"engines": { "node": "22" }`. npm prints an `EBADENGINE` warning on newer local
@@ -146,10 +146,17 @@ project, and no key is a real secret. The keys, their scopes and how each is val
 `docs/ARCHITECTURE.md` §6.
 
 ```bash
-firebase emulators:start --only firestore --project profause-web
+npx firebase emulators:start --only firestore --project profause-web
 npm -w apps/web run build                    # hosting serves apps/web/dist
-firebase emulators:start --only hosting --project profause-web
+npx firebase emulators:start --only hosting --project profause-web
 ```
+
+The CLI is pinned rather than inherited from `PATH`: `firebase-tools` `15.39.0` is an exact
+root `devDependency`, so `npx firebase …` runs the version this repository was tested with and
+`npx firebase --version` prints it. The npm scripts call `npx --no-install firebase …`, so a
+missing pin is an error instead of a silent download or a fallback to whatever is installed
+globally. Every emulator suite in `apps/functions` documents the same invocation; the build
+order in front of them matters and is explained in `docs/FIREBASE.md` §5.
 
 The hosting emulator listens on **5050**, not Firebase's default 5000: macOS hands 5000 to the
 AirPlay Receiver (`ControlCenter`), so the default port fails with `port taken`. Hosting serves
