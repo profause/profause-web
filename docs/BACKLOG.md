@@ -111,6 +111,8 @@ Depends on: P1 gate. Coordinates with L2 through lead: L3 owns `src/content.conf
 - **P3-06** Client-side search over blog/projects with a build-time index; no results and empty-query states handled, accessible combobox.
 - **P3-07** `docs/CONTENT.md`: how to write, frontmatter reference, draft/publish flow, image handling.
 
+
+P3-01 reported 2026-12-10 on `feat/phase3-content` (`e30911c..cff7846`, 11 files, +880); independent review in flight. Lead verified root `npm run verify` → exit 0 on that tree and found **D1**: `publishedAt: '2026-02-30T10:00:00Z'` is accepted and rolls to 2 March while `'2026-02-30'` is rejected — the calendar round-trip guard covers only the date-only branch; correction issued. Rulings issued the same day: the `@astrojs/mdx` integration stays on the content branch and Frontend merges `cff7846` into `feat/phase2-public-site` **before** P2-08's `site` edit, so the shared config file is never edited blind; the schemas live in `src/lib/content/schemas.ts` with `content.config.ts` as loader-only wiring; the four value-domain narrowings now recorded in `ARCHITECTURE.md` §5 are approved. Known gap: both sample projects ship without `repoUrl`/`liveUrl` until decision 2 is answered — a sample with dead links is worse than none.
 ## 6. Phase 4 — Firebase services and admin (owner: L4, branch `feat/phase4-firebase`)
 
 Depends on: P1 gate + P1-06 contracts. Owns `firestore.rules`, `firestore.indexes.json`, `storage.rules`, `apps/functions/src/{auth,storage}`, `apps/web/src/pages/admin/**`, `apps/web/src/lib/admin/**`.
@@ -179,7 +181,7 @@ Remaining work:
 | P0-01…P0-05 | Me | done |
 | P1-01…P1-09 | SWE | done — merged `4e644f5` (2026-12-10); P1-07 residual accepted 2026-12-10, open only on the owner (Cloud Functions API, §9 item 1) and on F13 |
 | P2-01…P2-09 | L2 (Frontend) | dispatched 2026-12-10 — branch `feat/phase2-public-site` |
-| P3-01…P3-07 | L3 (Content) | dispatched 2026-12-10 — branch `feat/phase3-content` |
+| P3-01…P3-07 | L3 (Content) | dispatched 2026-12-10 — branch `feat/phase3-content`; P3-01 reported at `cff7846`, review in flight, D1 correction open |
 | P4-01…P4-07 | L4 (Firebase) | dispatched 2026-12-10 — branch `feat/phase4-firebase`; decisions 1 and 3 both answered; the Google-provider console step is the only owner action left |
 | P5-01…P5-08 | L5 | blocked on P4 contracts |
 | P6-01…P6-08 | L6 | blocked on P1 gate + decisions 1,2 |

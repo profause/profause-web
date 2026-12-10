@@ -113,7 +113,7 @@ export interface NewsSource {
 export interface AdminClaims { admin: true }
 ```
 
-Article frontmatter (blog) and project frontmatter are defined once, in `apps/web/src/content.config.ts`, and documented in `docs/CONTENT.md` by Agent 3:
+Article frontmatter (blog) and project frontmatter are defined once, in `apps/web/src/lib/content/schemas.ts` (pure zod), and wired to the collections by `apps/web/src/content.config.ts`, which stays a loader-only wiring file; they are documented in `docs/CONTENT.md` by Agent 3:
 
 ```yaml
 # blog
@@ -129,6 +129,8 @@ coverImage: string     # optional
 # projects
 title, summary, stack[], repoUrl?, liveUrl?, startDate, endDate?, featured, draft
 ```
+
+Four documented narrowings inside that shape, approved 2026-12-10. They constrain values, never a field's type or presence: `coverImage` is a site-relative path (`/…`, not `//…`) or an absolute `http(s)` URL; `repoUrl` and `liveUrl` are `http(s)` only, like every other URL field in this section; `updatedAt` must not precede `publishedAt`, and `endDate` must not precede `startDate` (equality is allowed); `featured` defaults to `false` and `draft` to `true`, so an entry that omits a flag is unpublished and un-promoted. A date that does not exist on the calendar (`2026-02-30`) is an author error in every form the schema accepts, never a date that silently moves to another day.
 
 Invariants enforced in schemas and rules:
 
