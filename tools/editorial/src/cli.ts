@@ -431,15 +431,27 @@ Every state change appends a ReviewEvent; nothing updates or deletes one.`;
 
 const HELP_TOKENS = ['--help', '-h', 'help'];
 
+/**
+ * What `main` may be handed instead of the real world. The emulator suite passes the app it
+ * already initialised, because a process may hold exactly one Admin SDK app and a second
+ * `createServices` is a bug worth refusing (see `admin.ts`).
+ */
+export interface MainOptions {
+  io?: Io;
+  services?: (target: EditorialTarget) => EditorialServices;
+}
+
 /** The process entry point. Returns the exit code; every refusal is a sentence on stderr. */
 export async function main(
   argv: readonly string[],
   source: Record<string, string | undefined>,
-  io: Io = {
+  options: MainOptions = {},
+): Promise<number> {
+  const io: Io = options.io ?? {
     out: (line) => process.stdout.write(`${line}\n`),
     err: (line) => process.stderr.write(`${line}\n`),
-  },
-): Promise<number> {
+  };
+  const makeServices = options.services ?? createServices;
   try {
     const first = argv[0];
     // Before the environment: "how do I run this?" must not require a service account.
@@ -449,7 +461,7 @@ export async function main(
     }
     const command = parseCommand(argv);
     const { operator, target } = parseEditorialEnv(source);
-    const services = createServices(target);
+    const services = makeServices(target);
     io.err(`editorial: ${target.describe}`);
     await execute(command, {
       services,

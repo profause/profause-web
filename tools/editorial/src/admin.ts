@@ -25,6 +25,14 @@ export function createServices(target: EditorialTarget): EditorialServices {
     throw new Error('the editorial CLI initialises exactly one Admin SDK app per process');
   }
 
+  // The Firebase CLI exports FIREBASE_STORAGE_EMULATOR_HOST as `host:port`, while the
+  // Storage client reads `STORAGE_EMULATOR_HOST` and wants a URL. Translating here keeps the
+  // environment contract to the two names the Firebase tools already export; `env.ts` has
+  // already refused both a non-loopback host and any real credential.
+  if (target.kind === 'emulator') {
+    process.env.STORAGE_EMULATOR_HOST = `http://${target.storageHost}`;
+  }
+
   const app =
     target.kind === 'emulator'
       ? // No credential: the emulator accepts an unauthenticated Admin SDK. The two

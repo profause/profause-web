@@ -1,11 +1,18 @@
-import { FieldValue, type Firestore } from 'firebase-admin/firestore';
+import {
+  FieldValue,
+  type CollectionReference,
+  type Firestore,
+  type Query,
+} from 'firebase-admin/firestore';
 import {
   newsItemSchema,
   newsSourceSchema,
+  reviewEventSchema,
   type NewsItemParsed,
   type NewsSourceParsed,
   type NewsStatus,
   type ReviewAction,
+  type ReviewEventParsed,
 } from '@profause-web/shared';
 import { buildReviewEvent } from './events.js';
 import type { Changes } from './events.js';
@@ -48,6 +55,19 @@ const REVIEWED_FIELDS = [
   'updatedAt',
 ] as const;
 
+/**
+ * Firestore rejects `undefined` anywhere in a document, and a field that did not exist before
+ * an action is `undefined` in a diff. Recording it as `null` keeps the change visible ("there
+ * was nothing here") instead of dropping the half of the diff that says what changed.
+ */
+function eventData(event: ReviewEventParsed): Record<string, unknown> {
+  const changes: Record<string, unknown> = {};
+  for (const [field, change] of Object.entries(event.changes ?? {})) {
+    changes[field] = { before: change.before ?? null, after: change.after ?? null };
+  }
+  return withoutUndefined({ ...event, ...(event.changes === undefined ? {} : { changes }) });
+}
+
 /** Firestore rejects `undefined` anywhere in a document; the contract's optionals are `T | undefined`. */
 function withoutUndefined<T extends Record<string, unknown>>(value: T): Record<string, unknown> {
   const out: Record<string, unknown> = {};
@@ -71,11 +91,57 @@ function parseItem(data: unknown, where: string): NewsItemParsed {
 }
 
 /**
- * The `list --status` query, exported so the index-vs-query table derives its tuples from
- * this object rather than from a second hand-written description of it.
+ * A `list --status` query, described once as data and built from that description, so the
+ * index-coverage table reads the same object the query is made of rather than a second,
+ * hand-retyped copy of it. `where` names the field the caller supplies the value for.
  */
-export function listQuery(db: Firestore, status: NewsStatus) {
-  return db.collection(NEWS).where('status', '==', status).orderBy('publishedAt', 'desc');
+export interface QueryShape {
+  collection: string;
+  where: ReadonlyArray<{ field: string; op: '==' }>;
+  orderBy: ReadonlyArray<{ field: string; direction: 'asc' | 'desc' }>;
+}
+
+export const LIST_QUERY: QueryShape = {
+  collection: NEWS,
+  where: [{ field: 'status', op: '==' }],
+  orderBy: [{ field: 'publishedAt', direction: 'desc' }],
+};
+
+/** `show <id>`'s event history; descending so the declared index serves it, then reversed. */
+export const EVENTS_QUERY: QueryShape = {
+  collection: REVIEW_EVENTS,
+  where: [{ field: 'newsItemId', op: '==' }],
+  orderBy: [{ field: 'at', direction: 'desc' }],
+};
+
+/** `sources list`: a single-field order, which the automatic index serves — no declaration. */
+export const SOURCES_QUERY: QueryShape = {
+  collection: SOURCES,
+  where: [],
+  orderBy: [{ field: 'name', direction: 'asc' }],
+};
+
+/**
+ * Builds a query from its shape, so the query a caller runs and the tuple the index table
+ * checks are the same data. `values` supplies each `where` field's value by field name.
+ */
+function queryFromShape(
+  collection: CollectionReference,
+  shape: QueryShape,
+  values: Readonly<Record<string, unknown>>,
+): Query {
+  let query: Query = collection;
+  for (const condition of shape.where) {
+    query = query.where(condition.field, condition.op, values[condition.field]);
+  }
+  for (const order of shape.orderBy) {
+    query = query.orderBy(order.field, order.direction);
+  }
+  return query;
+}
+
+export function listQuery(db: Firestore, status: NewsStatus): Query {
+  return queryFromShape(db.collection(LIST_QUERY.collection), LIST_QUERY, { status });
 }
 
 export async function listByStatus(db: Firestore, status: NewsStatus): Promise<NewsItemParsed[]> {
@@ -91,13 +157,18 @@ export async function readItem(db: Firestore, id: string): Promise<NewsItemParse
   return parseItem(snapshot.data(), `${NEWS}/${id}`);
 }
 
-export async function listEvents(db: Firestore, newsItemId: string) {
-  const snapshot = await db
-    .collection(REVIEW_EVENTS)
-    .where('newsItemId', '==', newsItemId)
-    .orderBy('at', 'asc')
-    .get();
-  return snapshot.docs.map((doc) => doc.data());
+/**
+ * An item's review history, oldest first. The query asks for descending order because that
+ * is the direction the declared index serves — a `desc` index cannot answer an `asc` orderBy
+ * — and the reversal here is what turns it back into reading order.
+ */
+export async function listEvents(db: Firestore, newsItemId: string): Promise<ReviewEventParsed[]> {
+  const snapshot = await queryFromShape(db.collection(EVENTS_QUERY.collection), EVENTS_QUERY, {
+    newsItemId,
+  }).get();
+  // Parsed on the way out too: a history entry that no longer matches the contract is a
+  // defect worth naming here rather than in whatever renders it next.
+  return snapshot.docs.map((doc) => reviewEventSchema.parse(doc.data())).reverse();
 }
 
 export interface Edits {
@@ -185,14 +256,18 @@ export async function applyAction(db: Firestore, input: ActionInput): Promise<Ac
 
     transaction.set(ref, withoutUndefined(parsed));
     // create, not set: an id collision must fail rather than rewrite history.
-    transaction.create(db.collection(REVIEW_EVENTS).doc(event.id), event);
+    transaction.create(db.collection(REVIEW_EVENTS).doc(event.id), eventData(event));
 
     return { before, item: parsed, event, changes };
   });
 }
 
 export async function listSources(db: Firestore): Promise<NewsSourceParsed[]> {
-  const snapshot = await db.collection(SOURCES).orderBy('name').get();
+  const snapshot = await queryFromShape(
+    db.collection(SOURCES_QUERY.collection),
+    SOURCES_QUERY,
+    {},
+  ).get();
   return snapshot.docs.map((doc) => {
     const parsed = newsSourceSchema.safeParse(doc.data());
     if (!parsed.success) {

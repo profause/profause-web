@@ -151,7 +151,7 @@ describe('main', () => {
   it('prints the usage and exits 0 for --help, a bare invocation and help, before any environment', async () => {
     for (const argv of [['--help'], [], ['help']]) {
       const sink = io();
-      await expect(main(argv, {}, sink.io)).resolves.toBe(0);
+      await expect(main(argv, {}, { io: sink.io })).resolves.toBe(0);
       expect(sink.out.join('\n')).toBe(USAGE);
       expect(sink.err).toEqual([]);
     }
@@ -164,14 +164,14 @@ describe('main', () => {
 
   it('refuses a run with no EDITORIAL_OPERATOR, naming the variable and exiting non-zero', async () => {
     const sink = io();
-    await expect(main(['list'], {}, sink.io)).resolves.toBe(1);
+    await expect(main(['list'], {}, { io: sink.io })).resolves.toBe(1);
     expect(sink.err.join('\n')).toMatch(/error: EDITORIAL_OPERATOR is not set/);
     expect(sink.out).toEqual([]);
   });
 
   it('refuses publish without a slug before it looks at the environment at all', async () => {
     const sink = io();
-    await expect(main(['publish', 'abc'], {}, sink.io)).resolves.toBe(1);
+    await expect(main(['publish', 'abc'], {}, { io: sink.io })).resolves.toBe(1);
     expect(sink.err.join('\n')).toBe('error: publish needs --slug');
   });
 });

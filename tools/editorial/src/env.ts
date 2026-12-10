@@ -82,6 +82,25 @@ export function isEmulator(source: Record<string, string | undefined>): boolean 
   return Object.values(EMULATOR_VARIABLES).some((key) => read(source, key) !== '');
 }
 
+const LOOPBACK_NAMES = ['127.0.0.1', 'localhost', '::1'];
+
+/**
+ * The emulator suite must not be able to reach the network, so a host that is not loopback is
+ * refused rather than dialled. This is the code half of "no test may reach the network": a
+ * typo that points at a project's own hostname, or a proxy someone exports to watch traffic,
+ * would otherwise be a run that reads real data and reports green.
+ */
+function assertLoopback(host: string, variable: string): void {
+  const withoutScheme = host.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '');
+  const withoutPort = withoutScheme.replace(/:\d+$/, '');
+  const name = withoutPort.replace(/^\[/, '').replace(/\]$/, '');
+  if (!LOOPBACK_NAMES.includes(name)) {
+    throw new Error(
+      `Refusing to run: ${variable} is ${JSON.stringify(host)}, which is not a loopback address. The emulator target may only talk to this machine, so no test can reach the network.`,
+    );
+  }
+}
+
 export function emulatorTarget(source: Record<string, string | undefined>): EmulatorTarget {
   const missing = Object.values(EMULATOR_VARIABLES).filter((key) => read(source, key) === '');
   if (missing.length > 0) {
@@ -109,6 +128,8 @@ export function emulatorTarget(source: Record<string, string | undefined>): Emul
 
   const firestoreHost = read(source, EMULATOR_VARIABLES.firestore);
   const storageHost = read(source, EMULATOR_VARIABLES.storage);
+  assertLoopback(firestoreHost, EMULATOR_VARIABLES.firestore);
+  assertLoopback(storageHost, EMULATOR_VARIABLES.storage);
   return {
     kind: 'emulator',
     projectId,

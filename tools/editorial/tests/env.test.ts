@@ -52,6 +52,33 @@ describe('the emulator guard', () => {
     );
   });
 
+  it('refuses a host that is not loopback, so an emulator run cannot reach the network', () => {
+    expect(() =>
+      emulatorTarget({
+        ...EMULATOR_ENV,
+        [EMULATOR_VARIABLES.firestore]: 'firestore.googleapis.com:443',
+      }),
+    ).toThrow(
+      /FIRESTORE_EMULATOR_HOST is "firestore\.googleapis\.com:443", which is not a loopback address/,
+    );
+    expect(() =>
+      emulatorTarget({ ...EMULATOR_ENV, [EMULATOR_VARIABLES.storage]: '10.0.0.7:9199' }),
+    ).toThrow(/not a loopback address/);
+  });
+
+  it('accepts the loopback spellings the Firebase CLI and a browser use', () => {
+    for (const host of [
+      '127.0.0.1:8081',
+      'localhost:8081',
+      '[::1]:8081',
+      'http://127.0.0.1:9200',
+    ]) {
+      expect(
+        emulatorTarget({ ...EMULATOR_ENV, [EMULATOR_VARIABLES.firestore]: host }).firestoreHost,
+      ).toBe(host);
+    }
+  });
+
   it('lists both credential spellings it knows about', () => {
     expect(CREDENTIAL_VARIABLES).toEqual([
       'GOOGLE_APPLICATION_CREDENTIALS',
