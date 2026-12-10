@@ -10,7 +10,7 @@ import { defineConfig } from 'vitest/config';
  * when no emulator is up proves nothing.
  *
  *   npm -w apps/functions run build   # not needed for rules, only for the Functions suite
- *   firebase emulators:exec --only firestore,storage 'npm -w apps/functions run test:rules'
+ *   npx firebase emulators:exec --only firestore,storage 'npm -w apps/functions run test:rules'
  *
  * The suites live here rather than in `apps/web` because ADR-006 removed the browser
  * Firebase SDK from that workspace: rules tests drive Firestore through the JS client,

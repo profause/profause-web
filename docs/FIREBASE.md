@@ -167,11 +167,11 @@ restores the artifact half of that check.
 
 ```bash
 # Security rules (P4R-02) — needs Java for the Firestore emulator, no credentials, no project.
-firebase emulators:exec --only firestore,storage --project demo-profause-web \
+npx firebase emulators:exec --only firestore,storage --project demo-profause-web \
   'npm -w apps/functions run test:rules'
 
 # The same, one emulator at a time
-firebase emulators:exec --only firestore --project demo-profause-web \
+npx firebase emulators:exec --only firestore --project demo-profause-web \
   'npm -w apps/functions run test:rules'
 ```
 
@@ -181,20 +181,32 @@ Firestore through the JS client. They use a `demo-` project id, so nothing in th
 the real project.
 
 ```bash
-# The deployed bundle, served by the Functions emulator. Build FIRST: the emulator loads lib/
-# when it starts, so a build inside emulators:exec leaves it serving the stale bundle (F17).
+# The deployed bundle, served by the Functions emulator: build first, then start it.
+npm -w apps/functions run test:emulators
+
+# The same, by hand. Build FIRST: a Functions instance loads its bundle at its first
+# invocation, so a build inside emulators:exec leaves it serving the stale bundle (F17).
 npm -w apps/functions run build
-firebase emulators:exec --only functions --project demo-profause-web \
+npx firebase emulators:exec --only functions --project demo-profause-web \
   'npm -w apps/functions run test:functions'
 ```
 
-The Functions emulator has a version floor: `firebase-tools` 14.12.0 (the global CLI on this
-host on 2026-12-10) cannot serve a `firebase-functions` v7 codebase — it fails with
-`functions.config() has been removed in firebase-functions v7` and then
-`Failed to load function` on the first request. The recorded run used
-`npx -y firebase-tools@15.39.0`, and the Firestore and Storage emulators work on either version.
-Pinning `firebase-tools` in the repository is a decision for the lead, not something this lane
-added.
+The served bundle identifies itself. `scripts/build.mjs` hashes `src/**` and
+`apps/functions/package.json` into a build id, writes it into `lib/index.js` and
+`lib/build-id.json`, and `health` answers with the id the instance was **loaded** with.
+`tests/functions/build-id-emulator.test.ts` compares that with the id on disk, so a run whose
+emulator started before the last build fails naming both ids and says the bundle is stale —
+rather than passing against code nobody is serving.
+
+The CLI is pinned, not inherited from `PATH`. `firebase-tools` `15.39.0` is an exact root
+`devDependency`, so `npx firebase …` runs the version this repository was tested with
+(`npx firebase --version` prints it). The global 14.12.0 on this host on 2026-12-10 cannot serve
+a `firebase-functions` v7 codebase: it fails with
+`functions.config() has been removed in firebase-functions v7` and then `Failed to load function`
+on the first request. The npm scripts call `npx --no-install firebase …`, so a missing pin is an
+error instead of a silent download or a fallback to whatever is installed globally. No
+`.firebaserc` is needed — it is gitignored, so a clean clone has none — which is why every
+command here passes `--project` explicitly.
 
 Every suite uses a `demo-` project id, so nothing in them can address the real project. They are
 deliberately outside `npm test`: `npm run verify` must stay runnable without an emulator, and a

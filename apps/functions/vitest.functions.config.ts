@@ -6,7 +6,7 @@ import { defineConfig } from 'vitest/config';
  * so the build must happen before `emulators:exec`, not inside it (F17 in docs/BACKLOG.md):
  *
  *   npm -w apps/functions run build
- *   firebase emulators:exec --only functions --project demo-profause-web \
+ *   npx firebase emulators:exec --only functions --project demo-profause-web \
  *     'npm -w apps/functions run test:functions'
  *
  * `npm test` must not pick these files up: it has no emulator, and a suite that skips

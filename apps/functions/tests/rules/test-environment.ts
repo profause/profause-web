@@ -5,7 +5,7 @@ import { initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/
 /**
  * Emulator harness for the security-rule tests (P4R-02).
  *
- * These tests only ever run inside `firebase emulators:exec`, never against the real
+ * These tests only ever run inside `npx firebase emulators:exec`, never against the real
  * project and never as part of `npm test` (which has no emulator). The rules under test
  * are read from the repository files, so a test cannot pass against a copy that has
  * drifted from what would be deployed.
@@ -35,7 +35,7 @@ export async function startTestEnvironment(
   const { firestore, storage } = options;
 
   // The emulator hosts are discovered from FIRESTORE_EMULATOR_HOST and
-  // FIREBASE_STORAGE_EMULATOR_HOST, which `firebase emulators:exec` exports for us.
+  // FIREBASE_STORAGE_EMULATOR_HOST, which `npx firebase emulators:exec` exports for us.
   return initializeTestEnvironment({
     projectId: TEST_PROJECT_ID,
     ...(firestore === true ? { firestore: { rules: readRules('firestore.rules') } } : {}),

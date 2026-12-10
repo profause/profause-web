@@ -11,8 +11,9 @@
     "build": "node scripts/build.mjs",
     "check": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
-    "serve": "npm run build && firebase emulators:start --only functions",
+    "serve": "npm run build && npx --no-install firebase emulators:start --only functions",
     "test:functions": "vitest run --config vitest.functions.config.ts",
+    "test:emulators": "npm run build && npx --no-install firebase emulators:exec --only functions --project demo-profause-web 'npm run test:functions'",
     "test:rules": "vitest run --config vitest.rules.config.ts"
   },
   "dependencies": {

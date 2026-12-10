@@ -11,21 +11,24 @@ import { existsSync } from 'node:fs';
  * only function exported from `src/index.ts`. Phase 5 adds the ingestion functions and their
  * rows here.
  *
- * **Build before the emulator starts.** The emulator loads `lib/` when it boots; a build that
- * runs inside `emulators:exec` rewrites the directory under the running emulator, so the run
- * can read a stale bundle (F17 in docs/BACKLOG.md). The script below deliberately does not
- * build, and this guard fails with the command to run instead of reporting a mystery.
+ * **Build before the emulator starts.** The emulator loads a function's bundle at that
+ * instance's *first invocation*, not when it boots, and never reloads it; a build that runs
+ * inside `emulators:exec` therefore rewrites the directory under code nobody is running, so
+ * the run can read a stale bundle (F17 in docs/BACKLOG.md). The script below deliberately
+ * does not build, and this guard fails with the command to run instead of reporting a
+ * mystery.
  *
  *   npm -w apps/functions run build
- *   firebase emulators:exec --only functions --project demo-profause-web \
+ *   npx firebase emulators:exec --only functions --project demo-profause-web \
  *     'npm -w apps/functions run test:functions'
  */
 
 if (!existsSync(new URL('../../lib/index.js', import.meta.url))) {
   throw new Error(
     'apps/functions/lib/index.js is missing: run `npm -w apps/functions run build` BEFORE ' +
-      '`firebase emulators:exec`, because the emulator loads the bundle at start-up and a ' +
-      'build inside emulators:exec leaves it serving the stale one (F17).',
+      '`npx firebase emulators:exec`, because a Functions instance loads its bundle at its ' +
+      'first invocation and a build inside emulators:exec leaves it serving the stale one ' +
+      '(F17).',
   );
 }
 
