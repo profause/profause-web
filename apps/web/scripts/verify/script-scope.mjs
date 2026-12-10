@@ -50,7 +50,7 @@ const isEmpty = (body) => body.trim() === '';
  * Every check this scope owns, as `{ id, ok, detail }`, in the order the gate prints them.
  * Four ids and no more: `the script scan reads scripts (a pass must not mean zero)`,
  * `no firebase in emitted script`, `no script tag loads from another origin`,
- * `no external script src`.
+ * `every script src resolves to an emitted file`.
  */
 export function scriptScopeChecks(distDir) {
   const emittedFiles = walk(distDir);
@@ -203,11 +203,11 @@ export function scriptScopeChecks(distDir) {
               .join(', '),
     },
     {
-      id: 'no external script src',
+      id: 'every script src resolves to an emitted file',
       ok: unresolved.length === 0,
       detail:
         unresolved.length === 0
-          ? `${externalScripts.length} <script src> tag(s), each one an emitted file`
+          ? `${externalScripts.length} <script src> tag(s), each resolved to an emitted file`
           : unresolved
               .map(({ where, src, target, note }) =>
                 target === null

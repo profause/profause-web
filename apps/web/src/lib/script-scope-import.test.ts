@@ -125,15 +125,15 @@ describe('script scope', () => {
     }
   });
 
-  it('fails `no external script src` for a same-origin src that dist does not contain', () => {
+  it('fails `every script src resolves to an emitted file` for a same-origin src that dist does not contain', () => {
     const missing = checks(
       fixture({ 'index.html': page('<script src="/_astro/missing.js"></script>') }),
     );
     // Same origin, so the origin id stays silent and this one answers: a different question,
     // as the gate's own comment says.
     expect(missing.get('no script tag loads from another origin')?.ok).toBe(true);
-    expect(missing.get('no external script src')?.ok).toBe(false);
-    expect(missing.get('no external script src')?.detail).toContain(
+    expect(missing.get('every script src resolves to an emitted file')?.ok).toBe(false);
+    expect(missing.get('every script src resolves to an emitted file')?.detail).toContain(
       'dist has no _astro/missing.js',
     );
   });
@@ -151,7 +151,7 @@ describe('script scope', () => {
       'the script scan reads scripts (a pass must not mean zero)',
       'no firebase in emitted script',
       'no script tag loads from another origin',
-      'no external script src',
+      'every script src resolves to an emitted file',
     ]) {
       expect(present.get(id)?.ok, id).toBe(true);
     }
@@ -161,8 +161,8 @@ describe('script scope', () => {
     );
     expect(gone.get('no script tag loads from another origin')?.ok).toBe(true);
     expect(gone.get('no firebase in emitted script')?.ok).toBe(true);
-    expect(gone.get('no external script src')?.ok).toBe(false);
-    expect(gone.get('no external script src')?.detail).toContain('dist has no _astro/probe-src.js');
+    expect(gone.get('every script src resolves to an emitted file')?.ok).toBe(false);
+    expect(gone.get('every script src resolves to an emitted file')?.detail).toContain('dist has no _astro/probe-src.js');
   });
 
   it('treats a relative src as same-origin when it resolves to an emitted file', () => {
