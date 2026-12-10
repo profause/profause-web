@@ -256,4 +256,52 @@ describe('script scope', () => {
       executable.get('the script scan reads scripts (a pass must not mean zero)')?.detail,
     ).toContain('untyped 1');
   });
+
+  it('ignores a script a page only carries inside an HTML comment, and still reds it outside one', () => {
+    // F51: a page that *quotes* an integration - a CDN tag shown in prose, a snippet in a
+    // tutorial - reds two ids through no fault of its own, because a comment is bytes a
+    // browser never parses. Fail-closed, so no batch blocker, but a gate that cries wolf is
+    // how a real red later gets waved through.
+    const commented = checks(
+      fixture({
+        'index.html': page(
+          '<!-- <script src="https://www.gstatic.com/firebasejs/10/app.js"></script> -->',
+        ),
+      }),
+    );
+    expect(commented.get('no script tag loads from another origin')?.ok).toBe(true);
+    expect(commented.get('every script src resolves to an emitted file')?.ok).toBe(true);
+    // The witness that the tag was skipped rather than merely silent: the census counts
+    // tags, so a comment left in scope would print `1 script tag(s) with src`.
+    expect(
+      commented.get('the script scan reads scripts (a pass must not mean zero)')?.detail,
+    ).toContain('0 script tag(s) with src');
+
+    // A commented-out body is not a body either: an executable script beside it keeps the
+    // scan non-vacuous while the quoted `firebase` stays unread.
+    const commentedBody = checks(
+      fixture({
+        'index.html': page(
+          '<!-- <script>window.sdk = "firebase";</script> -->' +
+            '<script type="module">export const real = 1;</script>',
+        ),
+      }),
+    );
+    expect(commentedBody.get('no firebase in emitted script')?.ok).toBe(true);
+    expect(
+      commentedBody.get('the script scan reads scripts (a pass must not mean zero)')?.detail,
+    ).toContain('module 1 — sweep /\\.(m?js)$/i read 0 file(s), 1 inline body(ies) scanned');
+
+    // The neighbour that a comment-stripper must not bless: the same tag, unquoted.
+    const uncommented = checks(
+      fixture({
+        'index.html': page('<script src="https://www.gstatic.com/firebasejs/10/app.js"></script>'),
+      }),
+    );
+    expect(uncommented.get('no script tag loads from another origin')?.ok).toBe(false);
+    expect(uncommented.get('no script tag loads from another origin')?.detail).toContain(
+      'index.html loads',
+    );
+    expect(uncommented.get('every script src resolves to an emitted file')?.ok).toBe(false);
+  });
 });
