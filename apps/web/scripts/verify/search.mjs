@@ -201,8 +201,10 @@ await page.waitForFunction(
   // binds), and a check that pinned today's phrasing would fail on the fix rather than on
   // a regression. The wait is not slack: the announcement is debounced on purpose, so a
   // read taken the instant the options appear sees an empty region.
+  // Waits for a *number*, not for any text: waiting for "some text" made the check pass on
+  // a placeholder and fail for the wrong reason, which the empty-state control showed.
   await page.waitForFunction(
-    (selector) => (document.querySelector(selector).textContent ?? '').trim() !== '',
+    (selector) => /\d/.test(document.querySelector(selector).textContent ?? ''),
     STATUS,
     { timeout: 5000 },
   );
