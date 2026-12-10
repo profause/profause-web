@@ -1,8 +1,37 @@
 ---
+/**
+ * News page (P2-07).
+ *
+ * Driven by a fixture of `NewsItem`s until ADR-002 is decided (build-time snapshot,
+ * Phase 5). Only `approved` and `published` items are rendered, each with its source
+ * name, and an outbound link is emitted only for an `http(s)` URL — the two rules live
+ * in `src/lib/news.ts` and `NewsList.astro` so they survive the switch to real data.
+ */
+import NewsList from '../components/NewsList.astro';
 import BaseLayout from '../layouts/BaseLayout.astro';
+import { NEWS_FIXTURE } from '../data/news.fixture';
+import { selectPublicNews } from '../lib/news';
+
+const news = selectPublicNews(NEWS_FIXTURE);
 ---
 
-<BaseLayout title="News" description="Curated links from engineering feeds, reviewed by hand.">
-  <h1 class="text-3xl font-semibold tracking-tight">News</h1>
-  <p class="text-ink-muted mt-4 max-w-prose">The curated news page lands in P2-07.</p>
+<BaseLayout
+  title="News"
+  description="Engineering links collected from feeds and published only after a human reviewed them."
+>
+  <h1 class="text-3xl font-semibold tracking-tight sm:text-4xl">News</h1>
+  <p class="text-ink-muted mt-4 max-w-prose text-lg">
+    Links collected from engineering feeds and published only after someone read them. The
+    automated pipeline proposes; a person decides.
+  </p>
+
+  {
+    news.length === 0 ? (
+      <p class="text-ink-muted mt-10 max-w-prose">Nothing has been reviewed and published yet.</p>
+    ) : (
+      <div class="mt-8 max-w-3xl">
+        <NewsList items={news} />
+      </div>
+    )
+  }
 </BaseLayout>
