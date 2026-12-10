@@ -1,0 +1,30 @@
+{
+  "name": "@profause-web/shared",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Types and zod schemas shared by apps/web and apps/functions (docs/ARCHITECTURE.md \u00a75).",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "prepare": "npm run build",
+    "build": "tsc -p tsconfig.build.json",
+    "check": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "vitest": "5.1.2"
+  },
+  "dependencies": {
+    "zod": "4.6.7"
+  }
+}

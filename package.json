@@ -1,0 +1,35 @@
+{
+  "name": "profause-web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Personal engineering site: static Astro front end, MDX content, Firebase-backed news review workflow.",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=22.23.4",
+    "npm": ">=10.0.0"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w apps/web",
+    "build": "npm run build -w @profause-web/shared && npm run build -w apps/web && npm run build -w apps/functions",
+    "build:shared": "npm run build -w @profause-web/shared",
+    "check": "npm run check -w @profause-web/shared && npm run check -w apps/web && npm run check -w apps/functions",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "npm run test -w @profause-web/shared && npm run test -w apps/web && npm run test -w apps/functions",
+    "verify": "npm run format:check && npm run lint && npm run check && npm run test && npm run build"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.16.0",
+    "prettier": "3.10.2",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.75.0",
+    "@types/node": "26.6.12"
+  }
+}

@@ -7,6 +7,9 @@ coverage/
 .env
 .env.*
 !.env.example
-.DS_Store
 *.local
+*.tsbuildinfo
+.DS_Store
 .firebase/
+firebase-debug.log*
+ui-debug.log*
