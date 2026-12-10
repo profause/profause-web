@@ -80,6 +80,7 @@ export interface NewsItem {
   status: NewsStatus;
   slug?: string;              // required once status === "published"
   summary?: string;           // editor-written, overrides description in UI
+  coverImage?: string;        // editor-set, editorial and mutable; the same narrowing as the blog cover
   reviewedAt?: string;
   reviewedBy?: string;        // admin uid
   updatedAt?: string;
@@ -132,6 +133,8 @@ title, summary, stack[], repoUrl?, liveUrl?, startDate, endDate?, featured, draf
 
 Four documented narrowings inside that shape, approved 2026-12-10. They constrain values, never a field's type or presence: `coverImage` is a site-relative path (`/…`, not `//…`) or an absolute `http(s)` URL; `repoUrl` and `liveUrl` are `http(s)` only, like every other URL field in this section; `updatedAt` must not precede `publishedAt`, and `endDate` must not precede `startDate` (equality is allowed); `featured` defaults to `false` and `draft` to `true`, so an entry that omits a flag is unpublished and un-promoted. A date that does not exist on the calendar (`2026-02-30`) is an author error in every form the schema accepts, never a date that silently moves to another day.
 
+Blog `category` is a free string by design and is **not** the `NewsCategory` union: that union is a classifier's label set attached to untrusted feed items, and tying editorial sections to it would couple the blog to the ingestion taxonomy. Category pages are derived from the terms the entries actually use, and the terms in use are listed in `docs/CONTENT.md`.
+
 Invariants enforced in schemas and rules:
 
 1. `canonicalUrl` is unique across the collection; a duplicate feed URL never creates a second document.
@@ -176,6 +179,8 @@ Default: the news pages are generated from a build-time snapshot of `published` 
 npm workspaces (`apps/*`, `packages/*`) with one lockfile at the root. `packages/shared` builds to `dist/` with type declarations and an `exports` map. Cloud Functions are bundled with esbuild to a single `lib/index.js` so that workspace hoisting and deploy size cannot break deployment; `firebase.json` predeploy runs the build. `pnpm` is installed on the host but is not used.
 
 **Deployable Functions manifest (measured constraint).** `apps/functions/package.json` names **no** workspace package in any dependency field, not even `devDependencies`: upload runs `npm install --omit=dev` in a copy of that directory, and npm still resolves the full tree including dev dependencies, so `@profause-web/shared: "*"` 404s against the registry and fails the deploy. `firebase-functions` is the only runtime dependency; `zod` and the shared contracts are `devDependencies`/workspace packages. Phase 5 may `import` the shared contracts in Functions source — esbuild bundles whatever the entry point reaches, so they are inlined **once they are imported** — but must never add them to the manifest. `apps/functions/src/deploy.test.ts` pins this.
+
+**Amendment 2026-12-10 (lead):** a second runtime dependency is allowed — `firebase-admin`, externalised in `scripts/build.mjs` and declared in `dependencies` with an exact version — so the `bootstrapAdminClaim` recovery callable can be exported without violating the rule above. Two reasons, one of them measured: the Admin SDK is what sets a custom claim, and whether the Cloud Functions Node 22 runtime provides `firebase-admin` on its own is **not** verified on this host (the Functions API is disabled on the project and nothing here can deploy), so declaring it is what removes the assumption rather than restating it. `apps/functions/src/deploy.test.ts` pins the set exactly: runtime dependencies are `firebase-functions` and `firebase-admin`, both externalised, neither a workspace package; a third dependency or an external that is not declared fails the test. Bundling `firebase-admin` into `lib/index.js` is still forbidden — it resolves optional native modules at runtime and the bundle must stay small.
 
 **Measured state at Phase 1 (do not read the above as already exercised):** `src/index.ts` exports only `health`, so `apps/functions/lib/index.js` is 2 316 bytes and contains neither `zod` nor the shared contracts. The inlining property is unexercised until Phase 5 imports them; when it does, prove the bundle is still self-contained with the same copy + `npm install --omit=dev` + `require(lib/index.js)` check, not by reading esbuild's configuration.
 
