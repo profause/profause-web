@@ -145,7 +145,7 @@ Depends on: P4-02/04 contracts accepted and ADR approval of the news schema. Own
 4. **Keystatic in production**: local-only editing plus git (ADR-001 default), SSR-hosted Keystatic, or Keystatic Cloud? Local-only needs no extra infrastructure but means editing MDX on this machine, not in the deployed browser.
 5. **News freshness tolerance**: nightly rebuild (static, SEO-friendly, up to ~24 h delay) or client-side fetch (instant, weaker SEO)? ADR-002 default is nightly + publish dispatch.
 6. **Domain for `site`** — **answered 2026-12-10**: apex `profause.online`. `site: 'https://profause.online'` (no `www`), so canonicals, `og:url` and the sitemap use the apex with `https`, and hosting redirects the `www` and `.html` forms to it. P2-08 is unblocked.
-7. **Still unanswered, not blocking Phase 2/3:** sign-in method and admin emails (P4-01), GitHub repository destination (decision 2), Keystatic in production (decision 4), news freshness (decision 5 — ADR-002 default applies unless overruled).
+7. **Still unanswered, not blocking Phase 2/3/4 code:** the admin email(s) (item 3), where the GitHub repository lives (item 2), Keystatic in production (item 4), news freshness (item 5 — ADR-002 default applies unless overruled), and the Blaze plan (item 1).
 
 ## 10. Task report format (required from every agent)
 
