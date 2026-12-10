@@ -25,6 +25,11 @@ describe('matchedTerms', () => {
 
   it('keeps `+` and `#` inside a token instead of splitting on them', () => {
     expect(matchedTerms(['C++', 'C#'], 'c++')).toEqual(['C++']);
+    // `#` needs its own query: the row above names both terms, so a split rule that kept
+    // `+` and dropped `#` still answered `c++` correctly (F45). With `#` as the query the
+    // two characters are tested separately, which is the only way this row can see the
+    // difference between them.
+    expect(matchedTerms(['C++', 'C#'], 'c#')).toEqual(['C#']);
   });
 
   it('returns nothing when no term carries a token', () => {

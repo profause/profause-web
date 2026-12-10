@@ -65,6 +65,7 @@ registerHooks({
 
 const { searchIndex } = await import('../../src/lib/content/search.ts');
 const { resultCountLabel } = await import('../../src/lib/search-label.ts');
+const { matchedTerms } = await import('../../src/lib/search-terms.ts');
 
 const baseUrl = process.argv[2] ?? 'http://127.0.0.1:5050';
 const INDEX_PATH = '/search-index.json';
@@ -78,6 +79,137 @@ function check(name, ok, detail) {
 const INPUT = '[data-search-input]';
 const LIST = '[data-search-list]';
 const STATUS = '[data-search-status]';
+
+/** WCAG 2.x asks 3:1 for the state of a UI component (1.4.11) and for a boundary that
+ *  carries meaning. Both cues below are held to it rather than to "differs". */
+const MIN_CUE_CONTRAST = 3;
+
+/**
+ * Relative-luminance contrast between two computed colours. `null` when either side is not
+ * an opaque `rgb()`/`rgba()` colour: a transparent border is not a boundary, and reading
+ * `rgba(0, 0, 0, 0)` as black would score 21:1 for a rule that paints nothing — which is
+ * exactly the control the cue row has to fail, so the alpha is parsed rather than ignored.
+ */
+function contrastRatio(foreground, background) {
+  const parse = (colour) => {
+    const match = /^rgba?\(([^)]+)\)$/.exec(String(colour).trim());
+    if (match === null) return null;
+    const parts = match[1].split(',').map((part) => Number.parseFloat(part));
+    if (parts.length < 3 || parts.some((part) => Number.isNaN(part))) return null;
+    const [r, g, b, alpha = 1] = parts;
+    if (alpha === 0) return null;
+    return [r, g, b];
+  };
+  const luminance = (rgb) => {
+    const [r, g, b] = rgb.map((channel) => {
+      const value = channel / 255;
+      return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const first = parse(foreground);
+  const second = parse(background);
+  if (first === null || second === null) return null;
+  const [lighter, darker] = [luminance(first), luminance(second)].sort((a, b) => b - a);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+/**
+ * The cues as the browser paints them: the active row's left border against both the
+ * list's own background and its own tint, and every chip's border against the row it sits
+ * in. Read from `getComputedStyle` and not from the stylesheet, because the defect these
+ * replace (F41) was a rule that never applied while every attribute stayed right.
+ */
+const readCues = (target) =>
+  target.evaluate(
+    ([listSelector, chipSelector]) => {
+      const style = (element) => getComputedStyle(element);
+      // The surface a chip is actually drawn on: a row's own background is transparent
+      // until it is active, so a ratio measured against `rgba(0, 0, 0, 0)` is not a ratio at
+      // all — the first opaque background at or above the element is the real one.
+      const paintedBackground = (element) => {
+        for (let node = element; node !== null; node = node.parentElement) {
+          const colour = style(node).backgroundColor;
+          const match = /^rgba?\(([^)]+)\)$/.exec(colour);
+          if (match === null) continue;
+          const parts = match[1].split(',').map((part) => Number.parseFloat(part));
+          if ((parts[3] ?? 1) > 0) return colour;
+        }
+        // Unreachable while `html` carries `--app-canvas`, and deliberately not a colour:
+        // inventing one would measure the chip against a surface the page may not have.
+        return 'rgba(0, 0, 0, 0)';
+      };
+      const list = document.querySelector(listSelector);
+      const options = [...document.querySelectorAll(`${listSelector} [role="option"]`)];
+      const active = options.find((option) => option.getAttribute('aria-selected') === 'true');
+      return {
+        listBackground: style(list).backgroundColor,
+        displays: [...new Set(options.map((option) => style(option).display))],
+        active:
+          active === undefined
+            ? null
+            : {
+                colour: style(active).borderLeftColor,
+                width: style(active).borderLeftWidth,
+                background: style(active).backgroundColor,
+              },
+        chips: options.flatMap((option) =>
+          [...option.querySelectorAll(chipSelector)].map((chip) => ({
+            text: (chip.textContent ?? '').trim(),
+            active: option.getAttribute('aria-selected') === 'true',
+            rowBackground: paintedBackground(option),
+            borderColour: style(chip).borderTopColor,
+            borderWidth: style(chip).borderTopWidth,
+            background: style(chip).backgroundColor,
+          })),
+        ),
+      };
+    },
+    [LIST, '.search__term'],
+  );
+
+/** F42: the row that says which option Enter opens must be visible, not merely different. */
+function checkCue(scheme, cues) {
+  const onCanvas =
+    cues.active === null ? null : contrastRatio(cues.active.colour, cues.listBackground);
+  const onTint =
+    cues.active === null ? null : contrastRatio(cues.active.colour, cues.active.background);
+  const ratio = Math.min(onCanvas ?? 0, onTint ?? 0);
+  check(
+    `the selection cue reaches ${MIN_CUE_CONTRAST}:1 in ${scheme}`,
+    cues.active !== null && Number.parseFloat(cues.active.width) >= 2 && ratio >= MIN_CUE_CONTRAST,
+    `border-left ${String(cues.active?.width)} ${String(cues.active?.colour)} · ${ratio.toFixed(2)}:1 (canvas ${(onCanvas ?? 0).toFixed(2)}, tint ${(onTint ?? 0).toFixed(2)})`,
+  );
+}
+
+/** F43: the chip's pill must stay a pill on the active row, where fill and row are one. */
+function checkChipBoundary(scheme, cues) {
+  const measured = cues.chips.map((chip) => ({
+    text: chip.text,
+    active: chip.active,
+    width: Number.parseFloat(chip.borderWidth),
+    ratio: contrastRatio(chip.borderColour, chip.rowBackground),
+  }));
+  const onActiveRow = measured.filter((item) => item.active).length;
+  const ratios = measured.map((item) => item.ratio ?? 0);
+  const weakest = ratios.length === 0 ? 0 : Math.min(...ratios);
+  check(
+    `the chip boundary reaches ${MIN_CUE_CONTRAST}:1 in ${scheme}`,
+    // At least one chip must sit on the active row: that is the state F43 was measured in
+    // (fill and row are the same tint, 1.00:1), and a row that only ever measured idle rows
+    // would pass without exercising it.
+    measured.length > 0 &&
+      onActiveRow > 0 &&
+      measured.every(
+        (item) => item.width >= 1 && item.ratio !== null && item.ratio >= MIN_CUE_CONTRAST,
+      ),
+    `${measured.length} chip(s), ${onActiveRow} on the active row, weakest ${weakest.toFixed(2)}:1 · ${
+      cues.chips[0] === undefined
+        ? 'no chips'
+        : `${cues.chips[0].text} ${cues.chips[0].borderWidth} ${cues.chips[0].borderColour} on ${cues.chips[0].rowBackground}`
+    }`,
+  );
+}
 
 const indexResponse = await fetch(`${baseUrl}${INDEX_PATH}`);
 const index = indexResponse.ok ? await indexResponse.json() : null;
@@ -306,31 +438,37 @@ let firstHref = null;
     `activedescendant=${String(active.id)} href=${String(active.href)}`,
   );
 
-  // An active row that looks like every other row is a combobox where Enter opens
-  // something the reader cannot see (F39). Read from computed style, because the failure
-  // was exactly a stylesheet that never applied: the attributes were right, the scoped
-  // selector matched no element, and every row computed a transparent background.
-  const painted = await page.evaluate((listSelector) => {
-    const options = [...document.querySelectorAll(`${listSelector} [role="option"]`)];
-    return options.map((option) => ({
-      selected: option.getAttribute('aria-selected'),
-      background: getComputedStyle(option).backgroundColor,
-      display: getComputedStyle(option).display,
-    }));
-  }, LIST);
-  const activeRow = painted.find((row) => row.selected === 'true');
-  const others = painted.filter((row) => row.selected !== 'true');
-  check(
-    'the active option is visually distinct from the others',
-    activeRow !== undefined &&
-      activeRow.background !== 'rgba(0, 0, 0, 0)' &&
-      others.every((row) => row.background !== activeRow.background),
-    `active ${String(activeRow?.background)}, others ${[...new Set(others.map((row) => row.background))].join(' ') || 'none'}`,
-  );
+  // An active row the reader cannot see is a combobox where Enter opens something
+  // unknown (F41), and an active row that merely *differs* is not enough: the tint this
+  // branch first shipped measured 1.15:1 light and 1.20:1 dark against the list's own
+  // background, and the row that asserted "differs from the others" passed at 1.15:1 (F42).
+  // So the row computes the ratio, in both schemes, from what the browser painted.
+  const lightCues = await readCues(page);
   check(
     'the option rows are laid out as rows, not as inline text',
-    painted.every((row) => row.display === 'grid'),
-    `display: ${[...new Set(painted.map((row) => row.display))].join(' ')}`,
+    lightCues.displays.length === 1 && lightCues.displays[0] === 'grid',
+    `display: ${lightCues.displays.join(' ')}`,
+  );
+  checkCue('light', lightCues);
+
+  // The `:global()` rules are bounded to `.search__list`, so the bound is asserted rather
+  // than described: a stray element with the same class, outside the component, must not
+  // inherit the grid, the padding or the pill. Unbounded, this probe measured `display:
+  // grid` with the row padding.
+  const stray = await page.evaluate(() => {
+    const element = document.createElement('a');
+    element.className = 'search__option';
+    element.textContent = 'stray';
+    document.body.append(element);
+    const style = getComputedStyle(element);
+    const measured = { display: style.display, padding: style.padding };
+    element.remove();
+    return measured;
+  });
+  check(
+    'the island classes are bounded to the list, not global to the page',
+    stray.display !== 'grid' && stray.padding === '0px',
+    `a stray .search__option measures display: ${stray.display}, padding: ${stray.padding}`,
   );
 
   if (typeof firstHref === 'string') {
@@ -476,6 +614,27 @@ let firstHref = null;
     chipped.length > 0,
     `${chipped.length} of ${rows.length} row(s) carry a chip: ${chipped.map((row) => row.chips.map((chip) => chip.text).join('+')).join(', ') || 'none'}`,
   );
+
+  // F44: the count, not the presence. `chipped.length > 0` was right about the empty list
+  // and blind to a chip missing from one row — chips on row 0 only still left it green at
+  // 31/31. `expected` is derived from each document's own `terms` through the module the
+  // island imports, so a row that stops rendering a chip it owes fails here, and the detail
+  // line names which row and which side moved.
+  const owed = rows.map((row) => {
+    const terms = documents.get(row.href)?.terms ?? [];
+    return {
+      href: row.href,
+      shown: row.chips.length,
+      expected: matchedTerms(terms, termQuery).length,
+    };
+  });
+  check(
+    "every row shows exactly the chips its own document's terms call for",
+    owed.length > 0 &&
+      owed.some((row) => row.expected > 0) &&
+      owed.every((row) => row.shown === row.expected),
+    owed.map((row) => `${row.href}: ${row.shown}/${row.expected}`).join(' · '),
+  );
   check(
     "every chip is one of that document's own terms and carries the query",
     // `chipped.length > 0` as well as the `every`: an empty list satisfies `every`, and
@@ -513,6 +672,12 @@ let firstHref = null;
       chipped.every((row) => row.chips.every((chip) => chip.background !== 'rgba(0, 0, 0, 0)')),
     chipped[0]?.chips.map((chip) => `${chip.text} ${chip.background}`).join(', ') ?? 'no chips',
   );
+  // The fill alone is not a boundary: the chip's tint is the same tint the active row
+  // uses, so on that row it measured 1.00:1 and the pill dissolved into bare text (F43).
+  // The row asserts the border's ratio against the row it sits in, not its presence — and
+  // it moves the selection first, because the active row is the state F43 is about.
+  await page.keyboard.press('ArrowDown');
+  checkChipBoundary('light', await readCues(page));
 
   // Leave the field as the later blocks expect it: block 10 types its own chain.
   await page.fill(INPUT, '');
@@ -596,7 +761,34 @@ let firstHref = null;
   }
 }
 
-// 12. axe over /search with the listbox open, both schemes.
+// 12. Both cues in the dark scheme. Every colour here is a `light-dark()` token, so a ratio
+// measured in one scheme says nothing about the other: the tint is 1.15:1 in light and
+// 1.20:1 in dark, and a border picked for the light value can still vanish in the dark one.
+{
+  const darkContext = await browser.newContext({ colorScheme: 'dark' });
+  const darkPage = await darkContext.newPage();
+  const darkNav = await navigate(darkPage, `${baseUrl}/search`, {
+    label: 'dark /search (contrast)',
+  });
+  if (!darkNav.ok) {
+    check(`the selection cue reaches ${MIN_CUE_CONTRAST}:1 in dark`, false, '/search did not load');
+    check(`the chip boundary reaches ${MIN_CUE_CONTRAST}:1 in dark`, false, '/search did not load');
+  } else {
+    await darkPage.fill(INPUT, 'rss');
+    await darkPage.waitForFunction(
+      (selector) => document.querySelectorAll(`${selector} [role="option"]`).length > 0,
+      LIST,
+      { timeout: 5000 },
+    );
+    await darkPage.keyboard.press('ArrowDown');
+    const darkCues = await readCues(darkPage);
+    checkCue('dark', darkCues);
+    checkChipBoundary('dark', darkCues);
+  }
+  await darkContext.close();
+}
+
+// 13. axe over /search with the listbox open, both schemes.
 for (const scheme of ['light', 'dark']) {
   const axeContext = await browser.newContext({ colorScheme: scheme });
   const axePage = await axeContext.newPage();
