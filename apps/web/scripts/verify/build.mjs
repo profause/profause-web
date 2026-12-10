@@ -26,6 +26,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { keystaticChecks } from './keystatic.mjs';
 import { scriptScopeChecks } from './script-scope.mjs';
+import { SITE_ORIGIN } from './site.mjs';
 
 const distDir = process.argv[2] ?? 'apps/web/dist';
 const contentDir = process.argv[3] ?? 'apps/web/src/content';
@@ -118,8 +119,30 @@ if (!distExists) {
   process.exit(1);
 }
 
-const builtPages = walk(distDir, (name) => name === 'index.html' || name === '404.html').map(
-  (path) => relative(distDir, path),
+// The page universe is every emitted `.html` file, in any case. It used to be
+// `name === 'index.html' || name === '404.html'`: exact case, so `INDEX.HTML` was the same
+// page to the server and to a browser while every page-level check below (title and
+// description uniqueness, canonical and OG, JSON-LD, sitemap coverage, robots) walked past
+// it — and a stray `PROBE.HTML` was not even counted (F53). A page the route table cannot
+// name is exactly what a gate about routes should report.
+const STATUS_PAGE = /^404\.html$/i;
+const builtPages = walk(distDir, (name) => /\.html$/i.test(name)).map((path) =>
+  relative(distDir, path),
+);
+
+const routeOf = (page) => {
+  const route = page.replace(/index\.html$/i, '').replace(/\/$/, '');
+  return route === '' ? '/' : `/${route}`;
+};
+
+// A status page is served by file name, not by route: `404.html` is not `/404`.
+const pageRoutes = builtPages.filter((page) => !STATUS_PAGE.test(page)).map(routeOf);
+
+// Route → the page the build actually emitted for it. Reconstructing `${route}/index.html`
+// read nothing for a page whose file is `INDEX.HTML`, which is the half of F53 a sweep alone
+// does not close: the page would be counted and then read as an empty string.
+const pageFile = new Map(
+  builtPages.filter((page) => !STATUS_PAGE.test(page)).map((page) => [routeOf(page), page]),
 );
 const indexHtml = new Map(
   builtPages.map((page) => [page, readFileSync(join(distDir, page), 'utf8')]),
@@ -133,8 +156,8 @@ for (const [collection, route] of Object.entries(PAGES)) {
   const published = entries.filter((entry) => !entry.draft);
   const drafts = entries.filter((entry) => entry.draft);
   const builtIds = builtPages
-    .filter((page) => page.startsWith(`${route}/`) && page !== `${route}/index.html`)
-    .map((page) => page.slice(route.length + 1).replace(/\/index\.html$/, ''));
+    .filter((page) => page.startsWith(`${route}/`) && !pageFile.get(`/${route}`).includes(page))
+    .map((page) => page.slice(route.length + 1).replace(/\/index\.html$/i, ''));
   // The entry that is missing is named, not only counted: "3 expected, 2 built" sends
   // the reader back to the content directory to find out which one.
   const missing = published
@@ -163,7 +186,7 @@ for (const [collection, route] of Object.entries(PAGES)) {
   );
 
   // 2. Draft titles must not leak into a listing.
-  const listingHtml = indexHtml.get(`${route}/index.html`) ?? '';
+  const listingHtml = indexHtml.get(pageFile.get(`/${route}`) ?? '') ?? '';
   const leaked = drafts.filter((entry) => entry.title !== '' && listingHtml.includes(entry.title));
   check(
     `${collection}: no draft title appears on the index`,
@@ -181,8 +204,8 @@ for (const [collection, route] of Object.entries(PAGES)) {
 const NON_ARTICLE_ROUTES = ['blog/tags/', 'blog/categories/', 'blog/page/'];
 const isArticlePage = (page) =>
   page.startsWith('blog/') &&
-  page.endsWith('/index.html') &&
-  page !== 'blog/index.html' &&
+  /\/index\.html$/i.test(page) &&
+  page !== pageFile.get('/blog') &&
   !NON_ARTICLE_ROUTES.some((prefix) => page.startsWith(prefix));
 const articlePages = builtPages.filter(isArticlePage);
 let tocLinksChecked = 0;
@@ -291,21 +314,11 @@ check(
  * because a disallowed URL is never fetched and its meta is therefore never read.
  * The 404's own assertions are section 6.
  */
-const STATUS_PAGES = new Set(['404.html']);
-
-const pageRoutes = builtPages
-  .filter((page) => !STATUS_PAGES.has(page))
-  .map((page) => {
-    const route = page.replace(/index\.html$/, '').replace(/\/$/, '');
-    return route === '' ? '/' : `/${route}`;
-  });
-
 for (const route of pageRoutes) {
-  const page = route === '/' ? 'index.html' : `${route.slice(1)}/index.html`;
-  const html = indexHtml.get(page) ?? '';
+  const html = indexHtml.get(pageFile.get(route) ?? '') ?? '';
   const canonical = /<link rel="canonical" href="([^"]+)"/.exec(html)?.[1] ?? '';
   const ogUrl = /<meta property="og:url" content="([^"]+)"/.exec(html)?.[1] ?? '';
-  const expected = `https://profause.online${route}`;
+  const expected = `${SITE_ORIGIN}${route}`;
   check(`${route}: canonical is the served URL`, canonical === expected, canonical || 'missing');
   check(`${route}: og:url matches the canonical`, ogUrl === canonical, ogUrl || 'missing');
   check(`${route}: no canonical ends in .html`, !canonical.endsWith('.html'), canonical);
@@ -349,7 +362,7 @@ for (const route of pageRoutes) {
 
 // 6. The 404 page must be indexable-never and canonical-free.
 {
-  const html = indexHtml.get('404.html') ?? '';
+  const html = indexHtml.get(builtPages.find((page) => STATUS_PAGE.test(page)) ?? '') ?? '';
   check('404: is marked noindex', /<meta name="robots" content="noindex"/.test(html));
   check('404: emits no canonical', !/<link rel="canonical"/.test(html));
   check('404: is not in the sitemap', ![...sitemapUrls].some((url) => url.endsWith('/404')));
@@ -358,12 +371,13 @@ for (const route of pageRoutes) {
 // 7. The Open Graph image exists in the build at the URL the pages point at.
 {
   const ogImage =
-    /<meta property="og:image" content="([^"]+)"/.exec(indexHtml.get('index.html') ?? '')?.[1] ??
-    '';
-  const imageFile = join(distDir, ogImage.replace('https://profause.online/', ''));
+    /<meta property="og:image" content="([^"]+)"/.exec(
+      indexHtml.get(pageFile.get('/') ?? '') ?? '',
+    )?.[1] ?? '';
+  const imageFile = join(distDir, ogImage.replace(`${SITE_ORIGIN}/`, ''));
   check(
     'og:image is an absolute URL on the site origin',
-    ogImage === 'https://profause.online/og-default.png',
+    ogImage === `${SITE_ORIGIN}/og-default.png`,
     ogImage || 'missing',
   );
   check(
@@ -410,9 +424,14 @@ for (const page of articlePages) {
 // because a term does, and `/blog/page/2` exists because the listing needs a second
 // page — so the render gate, which judges entry↔page fidelity, cannot see them.
 const publishedBlog = readEntries('blog').filter((entry) => !entry.draft);
-check('blog/tags/index.html exists (taxonomy index)', builtPages.includes('blog/tags/index.html'));
+const taxonomyIndex = pageFile.get('/blog/tags');
+check(
+  'blog/tags/index.html exists (taxonomy index)',
+  taxonomyIndex !== undefined,
+  taxonomyIndex ?? 'no page for /blog/tags',
+);
 const tagPages = builtPages.filter(
-  (page) => page.startsWith('blog/tags/') && page !== 'blog/tags/index.html',
+  (page) => page.startsWith('blog/tags/') && page !== taxonomyIndex,
 );
 check(
   `at least one tag page was generated (${tagPages.length})`,
@@ -430,11 +449,11 @@ check(
 // copy of the page size: my first version mirrored `BLOG_PAGE_SIZE` as a second
 // constant, and the control showed it passing while disagreeing with the site, because
 // a small page size made both sides say "no page 2" when one was needed.
-const page1Html = indexHtml.get('blog/index.html') ?? '';
+const page1Html = indexHtml.get(pageFile.get('/blog') ?? '') ?? '';
 const listedOnPage1 = publishedBlog.filter((entry) =>
   page1Html.includes(`href="/blog/${entry.id}"`),
 ).length;
-const hasPage2 = builtPages.includes('blog/page/2/index.html');
+const hasPage2 = pageFile.get('/blog/page/2') !== undefined;
 const needsPage2 = publishedBlog.length > listedOnPage1;
 check(
   `page 1 lists published articles (${listedOnPage1} of ${publishedBlog.length})`,
@@ -527,7 +546,7 @@ for (const [page, ids] of articleLinks) {
   }
   if (repeated.size > 0) duplicatedLinks.push(`${page} → ${[...repeated].join(', ')}`);
 
-  const ownId = page.slice('blog/'.length).replace(/\/index\.html$/, '');
+  const ownId = page.slice('blog/'.length).replace(/\/index\.html$/i, '');
   if (seen.has(ownId)) selfLinks.push(`${page} → ${ownId}`);
 }
 check(
@@ -691,7 +710,7 @@ check(
 // must say so and point at the two archives. A `<noscript>` that exists but names neither
 // archive would pass a presence check and still be a dead end.
 {
-  const html = indexHtml.get('search/index.html') ?? '';
+  const html = indexHtml.get(pageFile.get('/search') ?? '') ?? '';
   const noscript = /<noscript>([\s\S]*?)<\/noscript>/.exec(html)?.[1] ?? '';
   const text = noscript
     .replace(/<[^>]+>/g, ' ')
@@ -727,9 +746,12 @@ check(
   // The route, as a path prefix rather than one file: `dist/admin/index.html` is the
   // shape today, but a nested page, a sibling file route (`dist/admin.html`, which is what
   // `pages/admin.astro` writes) or a chunk under it is the same defect.
+  // Case-insensitive on both branches: the host serves `ADMIN.HTML` and `Admin/index.html`
+  // as the dashboard too, and an exact-case filter passed a `dist/ADMIN.HTML` plant with a
+  // byte-identical output (F53, the page-universe finding reaching this row).
   const adminPaths = emittedFiles
     .map(relativeToDist)
-    .filter((path) => /^admin(\.html)?$/.test(path) || path.startsWith('admin/'));
+    .filter((path) => /^admin(?:\.html)?$/i.test(path) || path.toLowerCase().startsWith('admin/'));
   check(
     'no dist/admin path',
     adminPaths.length === 0,

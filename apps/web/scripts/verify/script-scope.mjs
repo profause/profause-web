@@ -10,12 +10,13 @@
  */
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { SITE_ORIGIN } from './site.mjs';
 
 /** Prose in a script tag, by name. Everything else is scanned, including types nobody has thought of. */
 export const PROSE_SCRIPT_TYPES = new Set(['application/ld+json']);
 
-/** The site's own origin: the fourth spelling of it in the gate, kept local and literal (F50 unifies them). */
-export const SITE_ORIGIN = 'https://profause.online';
+/** The site's own origin: one spelling for the whole gate (F50). */
+export { SITE_ORIGIN } from './site.mjs';
 
 /** One `<script>` tag's attributes as lowercase name → value, a bare name mapping to `''`. */
 export function parseAttrs(attrs) {
@@ -54,9 +55,13 @@ const isEmpty = (body) => body.trim() === '';
  * scripts-first pass would read a quoted tag in prose (F51). `i`, because an uppercase
  * `<SCRIPT>` is the same element to a browser; quote-aware, because a quoted attribute
  * value may contain `>`.
+ *
+ * The third alternative is F54: a paired-only pattern matched nothing for an unclosed
+ * `<script src="https://…gstatic…">`, so a script a browser fetches was invisible to every
+ * id here. Its body is the rest of the document, which is what a browser does with it.
  */
 const SCRIPT_OR_COMMENT =
-  /<script\b((?:[^>"']|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/script>|<!--[\s\S]*?(?:-->|$)/gi;
+  /<script\b((?:[^>"']|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/script>|<!--[\s\S]*?(?:-->|$)|<script\b((?:[^>"']|"[^"]*"|'[^']*')*)>/gi;
 
 /**
  * Every check this scope owns, as `{ id, ok, detail }`, in the order the gate prints them.
@@ -89,12 +94,17 @@ export function scriptScopeChecks(distDir) {
   for (const file of emittedFiles.filter((name) => HTML_FILE.test(name))) {
     const html = readFileSync(file, 'utf8');
     for (const match of html.matchAll(SCRIPT_OR_COMMENT)) {
-      const [, attrs, body] = match;
+      const [, attrs, closedBody, unclosedAttrs] = match;
       // A comment is not markup, whatever it quotes: a page that shows a CDN tag in prose
-      // is not loading it. The two alternatives come from one pass so that a `<!--` inside
-      // a real script body stays script source rather than opening a comment.
-      if (attrs === undefined) continue;
-      const attributes = parseAttrs(attrs);
+      // is not loading it. The alternatives come from one pass so that a `<!--` inside a
+      // real script body stays script source rather than opening a comment.
+      if (attrs === undefined && unclosedAttrs === undefined) continue;
+      // A tag with no closer takes the rest of the document as its body, which is what a
+      // browser does with it: its attributes are still read, and its body fails closed
+      // because it is over-inclusive rather than invisible (F54).
+      const body =
+        attrs === undefined ? html.slice(match.index + match[0].length) : (closedBody ?? '');
+      const attributes = parseAttrs(attrs ?? unclosedAttrs);
       // A script loaded from elsewhere is scanned by nobody here: its body is empty and
       // the file it names need not be in `dist`. It is collected for the two rules below
       // instead of being counted as a second copy of the `.js` sweep.
