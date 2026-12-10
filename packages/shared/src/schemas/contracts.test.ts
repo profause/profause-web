@@ -20,6 +20,17 @@ import {
 
 const fingerprint = 'a'.repeat(64);
 
+/**
+ * Compile-time key parity between the schema output and the §5 interface.
+ * Structural assignability alone misses a field that only `NewsItemParsed` gains:
+ * extra properties are allowed when a value is assigned to a wider type, so the
+ * check below has to compare the key unions in both directions.
+ */
+type SameKeys<A, B> =
+  (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
+
+const newsItemKeysMatch: SameKeys<keyof NewsItemParsed, keyof NewsItem> = true;
+
 const pendingItem: NewsItem = {
   id: 'news_001',
   title: 'TypeScript 6.0 ships stable decorators',
@@ -125,6 +136,8 @@ describe('news item schema', () => {
     const asSchemaInput: NewsItemInput = pendingItem;
     expect(asContract.id).toBe('news_001');
     expect(asSchemaInput.id).toBe('news_001');
+    // Fails at compile time (newsItemKeysMatch above), not here, when the two shapes drift.
+    expect(newsItemKeysMatch).toBe(true);
   });
 });
 
