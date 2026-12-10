@@ -266,7 +266,7 @@ describe('reading time', () => {
     expect(plausible(2, { draft: false })).toBe(true);
   });
 
-  it('counts an article as published whatever the parser accepts as false', () => {
+  it('counts an article as published whatever the parser accepts as false (F62)', () => {
     // `draft: false` is not one spelling. YAML accepts `False` and `FALSE`, and a line
     // can carry a comment after the value; all of them parse to the boolean false, and
     // the schema accepts all of them, so each of these articles is published and has to
