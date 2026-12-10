@@ -1,0 +1,66 @@
+import { z } from 'zod';
+import type { NewsCategory, NewsStatus } from '../types/news.js';
+
+/** ISO 8601 date-time; feed and Firestore strings may carry a UTC offset. */
+export const isoDateTimeSchema = z.iso.datetime({ offset: true });
+
+export const newsStatuses = [
+  'pending_review',
+  'approved',
+  'rejected',
+  'published',
+] as const satisfies readonly NewsStatus[];
+
+export const newsStatusSchema = z.enum(newsStatuses);
+
+export const newsCategories = [
+  'backend',
+  'frontend',
+  'devops',
+  'ai-ml',
+  'security',
+  'databases',
+  'architecture',
+  'mobile',
+  'tools',
+  'other',
+] as const satisfies readonly NewsCategory[];
+
+export const newsCategorySchema = z.enum(newsCategories);
+
+/** The plain shape, without cross-field rules — safe to `.partial()` / `.extend()`. */
+export const newsItemBaseSchema = z.object({
+  id: z.string().min(1),
+  title: z.string().trim().min(1),
+  description: z.string().trim().min(1).max(500),
+  originalUrl: z.url(),
+  canonicalUrl: z.url(),
+  /** sha256(canonicalUrl) as lowercase hex. */
+  fingerprint: z.string().regex(/^[0-9a-f]{64}$/, 'expected a lowercase hex sha256'),
+  sourceId: z.string().min(1),
+  sourceName: z.string().min(1),
+  category: newsCategorySchema,
+  tags: z.array(z.string().trim().min(1)),
+  publishedAt: isoDateTimeSchema,
+  collectedAt: isoDateTimeSchema,
+  status: newsStatusSchema,
+  /** Required by the refinement below once status === "published". */
+  slug: z.string().min(1).optional(),
+  summary: z.string().trim().min(1).max(500).optional(),
+  reviewedAt: isoDateTimeSchema.optional(),
+  reviewedBy: z.string().min(1).optional(),
+  updatedAt: isoDateTimeSchema.optional(),
+});
+
+/** Invariant 3 (docs/ARCHITECTURE.md §5): a published item must have a slug. */
+export function publishedRequiresSlug(item: { status: NewsStatus; slug?: string }): boolean {
+  return item.status !== 'published' || (item.slug !== undefined && item.slug.length > 0);
+}
+
+export const newsItemSchema = newsItemBaseSchema.refine(publishedRequiresSlug, {
+  path: ['slug'],
+  message: 'slug is required when status is "published"',
+});
+
+export type NewsItemInput = z.input<typeof newsItemBaseSchema>;
+export type NewsItemParsed = z.output<typeof newsItemBaseSchema>;
