@@ -73,7 +73,20 @@ export function termSlug(term: string): string {
   // `term` fallback put unrelated tags on one page, so the folded text's digest keeps
   // them distinct while the URL stays ASCII. Already-slugged input (`term-a1b2c3`)
   // passes through unchanged, because it has alphanumerics and takes the branch above.
-  const digest = createHash('sha256').update(folded).digest('hex').slice(0, 6);
+  //
+  // The text is trimmed and its inner whitespace collapsed first, because the ASCII
+  // branch merges `AI & ML` and `AI  &  ML` through `[^a-z0-9]+` while a digest of the
+  // raw text would not: a stray space in a YAML tag is invisible on the page, and two
+  // pages labelled `日本語` splitting the entries between them is the one thing the
+  // digest exists to prevent (F19).
+  //
+  // This namespace is not reserved: an authored tag spelled `term-77710a` takes the
+  // ASCII branch above and lands on the same slug as `日本語`. That merges two pages
+  // rather than requiring authors to know a prefix rule.
+  const digest = createHash('sha256')
+    .update(folded.trim().replace(/\s+/g, ' '))
+    .digest('hex')
+    .slice(0, 6);
 
   return `term-${digest}`;
 }
