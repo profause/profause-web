@@ -1,10 +1,10 @@
 import { z } from 'zod';
-import { isoDateTimeSchema, newsCategorySchema } from './news.js';
+import { httpUrlSchema, isoDateTimeSchema, newsCategorySchema } from './news.js';
 
 export const newsSourceSchema = z.object({
   id: z.string().min(1),
   name: z.string().trim().min(1),
-  feedUrl: z.url(),
+  feedUrl: httpUrlSchema,
   enabled: z.boolean(),
   categories: z.array(newsCategorySchema),
   lastFetchedAt: isoDateTimeSchema.optional(),

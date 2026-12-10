@@ -4,6 +4,12 @@ import type { NewsCategory, NewsStatus } from '../types/news.js';
 /** ISO 8601 date-time; feed and Firestore strings may carry a UTC offset. */
 export const isoDateTimeSchema = z.iso.datetime({ offset: true });
 
+/**
+ * http(s) only (docs/ARCHITECTURE.md §5): these URLs become rendered links, and
+ * a bare `z.url()` also accepts `javascript:`, `data:`, `file:` and `ftp:`.
+ */
+export const httpUrlSchema = z.url({ protocol: /^https?$/i });
+
 export const newsStatuses = [
   'pending_review',
   'approved',
@@ -33,8 +39,8 @@ export const newsItemBaseSchema = z.object({
   id: z.string().min(1),
   title: z.string().trim().min(1),
   description: z.string().trim().min(1).max(500),
-  originalUrl: z.url(),
-  canonicalUrl: z.url(),
+  originalUrl: httpUrlSchema,
+  canonicalUrl: httpUrlSchema,
   /** sha256(canonicalUrl) as lowercase hex. */
   fingerprint: z.string().regex(/^[0-9a-f]{64}$/, 'expected a lowercase hex sha256'),
   sourceId: z.string().min(1),

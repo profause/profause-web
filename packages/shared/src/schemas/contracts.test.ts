@@ -183,6 +183,47 @@ describe('news source schema', () => {
   });
 });
 
+describe('URL contracts are http(s) only', () => {
+  // A bare `z.url()` accepts every one of these; they must not reach a rendered link
+  // (docs/ARCHITECTURE.md §5). The accepts include the uppercase form on purpose.
+  const NON_HTTP_URLS = [
+    'javascript:alert(1)',
+    'data:text/html;base64,PHNjcmlwdD4=',
+    'file:///etc/passwd',
+    'ftp://e.com/x',
+  ];
+  const HTTP_URLS = ['https://e.com/a', 'HTTPS://E.COM/A', 'http://e.com'];
+  const newsUrlFields = ['originalUrl', 'canonicalUrl'] as const;
+
+  const rejectedCases = newsUrlFields.flatMap((field) =>
+    NON_HTTP_URLS.map((url) => [field, url] as const),
+  );
+
+  it.each(rejectedCases)('rejects %s = %s', (field, url) => {
+    const result = newsItemSchema.safeParse({ ...pendingItem, [field]: url });
+    expect(result.success).toBe(false);
+    expect(result.error?.issues.some((issue) => issue.path.includes(field))).toBe(true);
+  });
+
+  it.each(HTTP_URLS)('accepts %s on both news URL fields', (url) => {
+    for (const field of newsUrlFields) {
+      expect(newsItemSchema.safeParse({ ...pendingItem, [field]: url }).success).toBe(true);
+    }
+  });
+
+  it.each(NON_HTTP_URLS)('rejects a source feedUrl of %s', (url) => {
+    const result = newsSourceSchema.safeParse({
+      id: 'src_tsweekly',
+      name: 'TypeScript Weekly',
+      feedUrl: url,
+      enabled: true,
+      categories: ['frontend'],
+    });
+    expect(result.success).toBe(false);
+    expect(result.error?.issues.some((issue) => issue.path.includes('feedUrl'))).toBe(true);
+  });
+});
+
 describe('admin claims schema', () => {
   it('accepts only the literal admin claim', () => {
     const parsed: AdminClaimsParsed = adminClaimsSchema.parse({ admin: true });
