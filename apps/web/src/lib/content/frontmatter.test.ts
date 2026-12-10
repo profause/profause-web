@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { findDateProblems } from './frontmatter';
+import { DateAuditError, findDateProblems } from './frontmatter';
 
 /**
  * The audit exists because of one measured gap: `publishedAt: 2026-02-30` written
@@ -312,11 +312,17 @@ describe('frontmatter date audit', () => {
     // `<<: { publishedAt: 2026-02-30 }` with `merge: true` hands the schema a rolled
     // Date and leaves the walk with one item whose value is a map — a silent pass, which
     // is the one answer this audit must never give. No entry needs a merge key.
-    expect(() =>
-      findDateProblems(
-        '---\n<<: {title: probe, publishedAt: 2026-02-30}\ndraft: true\n---\n\nBody.\n',
-      ),
-    ).toThrow(/YAML merge key/);
+    const source = '---\n<<: {title: probe, publishedAt: 2026-02-30}\ndraft: true\n---\n\nBody.\n';
+
+    expect(() => findDateProblems(source)).toThrow(/YAML merge key/);
+    // The line travels with the refusal so the loader can name `file:line` (F18) instead
+    // of the auditor's own source, which is what the build log used to show.
+    try {
+      findDateProblems(source);
+    } catch (error) {
+      expect(error).toBeInstanceOf(DateAuditError);
+      expect((error as DateAuditError).line).toBe(2);
+    }
   });
 
   it('audits an anchored date once, at the field that carries it, not at the alias', () => {

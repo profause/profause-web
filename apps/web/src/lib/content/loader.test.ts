@@ -75,6 +75,23 @@ describe('audited markdown loader', () => {
     );
   });
 
+  it('names the entry when a file uses a root merge key (F18)', async () => {
+    // Before this, the merge-key refusal was thrown from inside the audit for a file it
+    // never named: the build log printed the message and then
+    // `Location: …/frontmatter.ts:105:9`, the auditor's own source, so the author had to
+    // guess which entry to fix. The path and line are the whole point of the test.
+    const root = temporaryContentDirectory({
+      'blog/merged.mdx': blogEntry(
+        "<<: {title: 'x', description: 'x', author: 'x', tags: [], category: 'x', draft: true, publishedAt: 2026-02-30}",
+      ),
+    });
+    const loader = auditedMarkdownLoader({ pattern: ['**/*.mdx'], base: './blog' });
+
+    await expect(loader.load(contextFor(root))).rejects.toThrow(
+      /\.\/blog\/merged\.mdx:2 Frontmatter uses a YAML merge key/,
+    );
+  });
+
   it('lets a clean directory through to the glob loader', async () => {
     // The positive control for the two above: this must NOT fail the audit. It fails
     // later, inside `glob`, because no Astro store is running here — so the assertion
