@@ -163,7 +163,7 @@ Invariants enforced in schemas and rules:
 | `EDITORIAL_OPERATOR` | the owner's machine, for `tools/editorial` | **no** | `name <email>`, recorded on each `ReviewEvent` as `actorUid`/`actorEmail`; self-asserted, not authenticated (ADR-006) |
 | News source list | Firestore `sources` collection | n/a | Not env — seeded by ingestion defaults or the console |
 
-`apps/web` has **no** runtime environment of its own: with the browser SDK gone there is no public Firebase config, and `apps/web/src/lib/env.ts` without `PUBLIC_FIREBASE_*` is what remains of the schema. `.env.example` is generated from the schema and a test asserts the two stay in sync. `.env*` is git-ignored except `.env.example`.
+`apps/web` has **no** runtime environment of its own: with the browser SDK gone there is no public Firebase config, and `apps/web/src/lib/env.ts` without `PUBLIC_FIREBASE_*` is what remains of the schema. `.env.example` is **compared against** the schema by a test, not generated from it (`apps/web/src/lib/env.example.test.ts` reads both files and asserts they agree), so a key added on one side and not the other fails `verify` rather than drifting. `.env*` is git-ignored except `.env.example`.
 
 ## 7. Security invariants
 
