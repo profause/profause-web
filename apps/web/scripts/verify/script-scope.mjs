@@ -62,7 +62,11 @@ export function scriptScopeChecks(distDir) {
   const externalScripts = [];
 
   // Case-insensitive: a `.JS` file is a script to a browser, and `probe.mjs` is one too.
-  for (const file of emittedFiles.filter((name) => /\.(m?js)$/i.test(name))) {
+  const SCRIPT_FILE = /\.(m?js)$/i;
+  // `i` for the same reason: a page emitted as `X.HTML` is the same page to a server and
+  // was outside every sweep that matched a lowercase suffix.
+  const HTML_FILE = /\.html$/i;
+  for (const file of emittedFiles.filter((name) => SCRIPT_FILE.test(name))) {
     const body = readFileSync(file, 'utf8');
     // An empty file is not a body the scan could have read, and counting it as one is how
     // a scan passes over nothing.
@@ -70,7 +74,7 @@ export function scriptScopeChecks(distDir) {
     scriptBodies.push({ where: relativeToDist(file), body });
   }
 
-  for (const file of emittedFiles.filter((name) => name.endsWith('.html'))) {
+  for (const file of emittedFiles.filter((name) => HTML_FILE.test(name))) {
     const html = readFileSync(file, 'utf8');
     // `i`, because an uppercase <SCRIPT> is the same element to a browser.
     // Quote-aware, because a quoted value may contain `>`.
@@ -176,7 +180,7 @@ export function scriptScopeChecks(distDir) {
     {
       id: 'the script scan reads scripts (a pass must not mean zero)',
       ok: scriptBodies.length > 0,
-      detail: `types: ${census} — ${jsBodies} .js file(s), ${
+      detail: `types: ${census} — sweep ${String(SCRIPT_FILE)} read ${jsBodies} file(s), ${
         scriptBodies.length - jsBodies
       } inline body(ies) scanned, ${externalScripts.length} script tag(s) with src`,
     },

@@ -70,7 +70,7 @@ describe('script scope', () => {
       expect(planted.get('no firebase in emitted script')?.detail, name).toContain(name);
       expect(
         planted.get('the script scan reads scripts (a pass must not mean zero)')?.detail,
-      ).toContain('1 .js file(s)');
+      ).toContain('sweep /\\.(m?js)$/i read 1 file(s)');
     }
   });
 
@@ -81,7 +81,7 @@ describe('script scope', () => {
     expect(empty.get('the script scan reads scripts (a pass must not mean zero)')?.ok).toBe(false);
     expect(
       empty.get('the script scan reads scripts (a pass must not mean zero)')?.detail,
-    ).toContain('0 .js file(s), 0 inline body(ies) scanned');
+    ).toContain('sweep /\\.(m?js)$/i read 0 file(s), 0 inline body(ies) scanned');
 
     const withBody = checks(
       fixture({
@@ -101,7 +101,7 @@ describe('script scope', () => {
     );
     expect(
       nothing.get('the script scan reads scripts (a pass must not mean zero)')?.detail,
-    ).toContain('0 .js file(s), 0 inline body(ies) scanned');
+    ).toContain('sweep /\\.(m?js)$/i read 0 file(s), 0 inline body(ies) scanned');
   });
 
   it('fails `no script tag loads from another origin` for a remote and a bare src', () => {
@@ -199,6 +199,19 @@ describe('script scope', () => {
     );
   });
 
+  it('sweeps a page emitted with an uppercase .HTML suffix', () => {
+    // F53: the page sweep matched a lowercase suffix, so this file was outside every
+    // script check — invisible to both the firebase id and the census.
+    const planted = checks(
+      fixture({ 'PROBE.HTML': page('<script>window.x = "firebase";</script>') }),
+    );
+    expect(planted.get('no firebase in emitted script')?.ok).toBe(false);
+    expect(planted.get('no firebase in emitted script')?.detail).toContain('PROBE.HTML');
+    const census = planted.get('the script scan reads scripts (a pass must not mean zero)');
+    expect(census?.detail).toContain('untyped 1');
+    expect(census?.detail).toContain('1 inline body(ies) scanned');
+  });
+
   it('leaves a legitimate module body green beside a planted sdk body', () => {
     const mixed = checks(
       fixture({
@@ -214,7 +227,7 @@ describe('script scope', () => {
     );
     expect(
       mixed.get('the script scan reads scripts (a pass must not mean zero)')?.detail,
-    ).toContain('module 2 — 0 .js file(s), 2 inline body(ies) scanned');
+    ).toContain('module 2 — sweep /\\.(m?js)$/i read 0 file(s), 2 inline body(ies) scanned');
   });
 
   it('exempts prose-in-a-script-tag by attribute, in any case and quoting, and nothing else', () => {
