@@ -1,0 +1,43 @@
+---
+title: 'Review desk'
+summary: 'The collect-review-publish pipeline behind the news section: scheduled ingestion, URL-based dedupe, deterministic classification, and an approval queue that a human has to clear.'
+stack: ['TypeScript', 'Cloud Functions', 'Cloud Firestore', 'RSS']
+startDate: 2026-03-01
+endDate: 2026-06-30
+featured: false
+draft: false
+---
+
+Every link in the news section arrived through this pipeline, and none of them appeared
+without someone approving it. It is the least glamorous part of the site and the part I spent
+the most time on, because an aggregator that publishes junk is indistinguishable from a
+spam blog.
+
+## Collection
+
+A scheduled function reads the source registry from Firestore, fetches each feed with a
+timeout, and isolates failures per source: a feed that 404s for a week marks itself
+unhealthy instead of failing the run. Feed descriptions are untrusted input — HTML is
+stripped and text escaped before anything is stored, and nothing from a feed is ever rendered
+as HTML.
+
+## Dedupe
+
+Each item is keyed by `sha256(canonicalUrl)`, where the canonical URL has tracking parameters
+removed, the host lowercased, `http` folded to `https`, and the path stripped of trailing
+slashes. A second run over the same feed creates zero documents. The property is tested on
+URL variants, not just asserted in a comment.
+
+## Classification
+
+Categories come from the source's declared mapping plus a documented keyword table. No model
+call: a classifier I cannot re-run to the same answer is a classifier I cannot debug at 2am
+when a security story lands in the mobile bucket. Deterministic rules are less clever and
+much easier to fix.
+
+## Review
+
+New items land in `pending_review` and stay there. The queue shows status, source, category
+and source health; each action writes an append-only review event; publishing requires a slug
+and an explicit click. The dashboard is deliberately unexciting: it is a work queue, not a
+feed reader, and it is fine that it looks like one.

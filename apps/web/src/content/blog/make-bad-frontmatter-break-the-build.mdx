@@ -1,0 +1,111 @@
+---
+title: 'Make bad frontmatter break the build'
+description: 'A schema that only runs in the editor catches typos on your machine. Run it where the deploy happens and the error names the file that is wrong.'
+publishedAt: 2026-09-15
+author: 'profause'
+tags: ['astro', 'typescript', 'content-pipeline']
+category: 'tooling'
+draft: false
+---
+
+Content collections turn frontmatter into a typed object, which feels like the problem is
+solved: hover a field in the editor and the type tells you it should be a `Date`. It is not
+solved. Types disappear at runtime. The value that reaches your page is whatever YAML parsed,
+and YAML will happily give you the string `"14 March"` for a field the type says is a date.
+
+The gap is where the boring incidents live: a post with no title renders an empty `h1`, a
+description of 340 characters gets truncated mid-sentence in the meta tag, and a draft
+flagged `draft: "no"` — a non-empty string, and therefore truthy — goes live.
+
+## Validate where the deploy happens
+
+A schema is only worth what it is enforced by. Three places it could run:
+
+1. **In the editor.** Fast, and completely absent from CI. A contributor without the plugin
+   or with a stale cache sees nothing.
+2. **In the browser at render time.** Too late: the broken content is already deployed, and
+   the failure is visible to readers instead of to the person who wrote the file.
+3. **In the build.** The build is the gate that already stands between a commit and a deploy,
+   and it has the file path in hand.
+
+The third is the only one that makes the claim true. Astro's content layer validates every
+entry against the collection schema while the site is built, so a bad entry fails the build —
+no page needs to render it, and no reviewer has to notice it.
+
+```ts
+export const blog = defineCollection({
+  loader: glob({ pattern: '**/*.mdx', base: './src/content/blog' }),
+  schema: blogFrontmatterSchema,
+});
+```
+
+## The error has to name the file
+
+An error that says `invalid input: expected date, received string` and stops there is worse
+than no schema: it fires, and the reader still has no idea which of the forty articles is
+broken. What makes a build-time schema usable is the pairing of _what_ with _where_ — the
+path of the entry and the field path inside it.
+
+That is not something to trust; it is something to check. The check is a deliberately broken
+entry, edited in place, built, and then restored — this is the output, not a sketch of it:
+
+```
+$ sed -i '' 's/^publishedAt: 2026-11-18/publishedAt: the eighteenth of November/' \
+    src/content/blog/reading-time-is-a-documented-guess.mdx
+$ npm -w apps/web run build
+[InvalidContentEntryDataError] blog → reading-time-is-a-documented-guess data does not match collection schema.
+
+  publishedAt: expected a date such as 2026-11-18
+
+  Location:
+    .../apps/web/src/content/blog/reading-time-is-a-documented-guess.mdx:0:0
+```
+
+Astro appends a generic troubleshooting hint about browser APIs to that error, which has
+nothing to do with the problem. Ignore it and read the two lines that matter: the entry id
+and the field.
+
+A schema test in a unit-test file proves the schema rejects a bad value. It does not prove
+the build _uses_ the schema. Those are different claims, and only the second one protects the
+site — a project can have an elegant, fully tested schema that nothing imports.
+
+## Defaults that fail in the safe direction
+
+The interesting field is `draft`. Both defaults are defensible in the abstract, and only one
+of them is defensible in practice:
+
+```yaml
+draft: false # published because the field was forgotten
+draft: true # nothing published until someone says so
+```
+
+The second makes forgetting the field a no-op — an entry with no `draft` key stays in draft.
+The cost is a moment of friction when the author genuinely means to publish; the cost of the
+first default is a half-finished article on the homepage. Pick the default whose failure mode
+is a missing page rather than a published one.
+
+## Keep the schema where it can be tested
+
+Astro's collection config lives in `src/content.config.ts`, which imports the virtual
+`astro:content` module. Nothing that imports a virtual module is importable from a unit test
+runner, so a schema written inline in that file can only ever be exercised by a full build —
+the slowest, least specific test there is.
+
+Moving the zod objects into their own module and having `content.config.ts` import them costs
+one file and buys direct tests with precise assertions:
+
+```ts
+expect(blogFrontmatterSchema.safeParse({ title: 'x' }).success).toBe(false); // missing fields
+expect(blogFrontmatterSchema.parse(valid).draft).toBe(true); // default applied
+expect(blogFrontmatterSchema.safeParse({ ...valid, description: 'x'.repeat(201) }).success).toBe(
+  false,
+); // documented limit
+```
+
+Each of those is a negative control: input that must be rejected. A schema suite that only
+ever parses valid entries reports success without testing anything — the exact shape of
+"green and useless" that build pipelines produce by accident.
+
+The end state is three lines of wiring, one module of rules, two dozen assertions, and one
+build-failure check that proves the rules are wired to the build. The type annotations are
+the documentation; the build is the enforcement.
