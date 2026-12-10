@@ -1,9 +1,9 @@
 node_modules/
 dist/
-# Build output only. A bare `lib/` also matched `apps/web/src/lib/**`, which left the
-# whole content library outside `format:check` — its files were never formatted and no
-# long line there was ever reported (F58). `packages/shared` emits `dist/`; this is the
-# only workspace that emits `lib/`.
+# Build output, path-anchored. A bare `lib/` matched `apps/web/src/lib/**` as well as the
+# one it was meant for, which left the whole content library outside `format:check` — its
+# files were never formatted and no long line there was ever reported (F58). `apps/functions`
+# compiles to `lib/`; `packages/shared` and `apps/web` emit `dist/`.
 apps/functions/lib/
 .astro/
 .cache/
