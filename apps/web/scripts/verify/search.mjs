@@ -428,7 +428,86 @@ let firstHref = null;
   );
 }
 
-// 9. A count that does not change is re-announced in the same words — measured by
+// 9. A term the query matched is shown on the row, because the match may be nowhere else
+// in it (F38): `rss` returns two documents whose title and summary do not contain it.
+{
+  const termQuery = 'rss';
+  await page.fill(INPUT, termQuery);
+  await page.waitForFunction(
+    (selector) => document.querySelectorAll(`${selector} [role="option"]`).length > 0,
+    LIST,
+    { timeout: 5000 },
+  );
+
+  const rows = await page.evaluate(
+    ([listSelector]) =>
+      [...document.querySelectorAll(`${listSelector} [role="option"]`)].map((option) => ({
+        href: option.getAttribute('href'),
+        title: (option.querySelector('.search__title')?.textContent ?? '').trim(),
+        summary: (option.querySelector('.search__summary')?.textContent ?? '').trim(),
+        chips: [...option.querySelectorAll('.search__term')].map((chip) => ({
+          text: (chip.textContent ?? '').trim(),
+          background: getComputedStyle(chip).backgroundColor,
+        })),
+      })),
+    [LIST],
+  );
+
+  const documents = new Map((index?.documents ?? []).map((document) => [document.href, document]));
+  const chipped = rows.filter((row) => row.chips.length > 0);
+  check(
+    'a term the query matched is shown on the row',
+    chipped.length > 0,
+    `${chipped.length} of ${rows.length} row(s) carry a chip: ${chipped.map((row) => row.chips.map((chip) => chip.text).join('+')).join(', ') || 'none'}`,
+  );
+  check(
+    "every chip is one of that document's own terms and carries the query",
+    // `chipped.length > 0` as well as the `every`: an empty list satisfies `every`, and
+    // the control that removes the chips showed this row passing on nothing at all.
+    chipped.length > 0 &&
+      chipped.every((row) =>
+        row.chips.every((chip) => {
+          const terms = documents.get(row.href)?.terms ?? [];
+          return terms.includes(chip.text) && chip.text.toLowerCase().includes(termQuery);
+        }),
+      ),
+    chipped
+      .map((row) => `${row.href}: ${row.chips.map((chip) => chip.text).join(', ')}`)
+      .join(' · '),
+  );
+  check(
+    'a chip explains a row whose title and summary lack the word',
+    chipped.some(
+      (row) =>
+        !row.title.toLowerCase().includes(termQuery) &&
+        !row.summary.toLowerCase().includes(termQuery),
+    ),
+    chipped
+      .map(
+        (row) =>
+          `${row.title}${row.summary.toLowerCase().includes(termQuery) ? ' (summary has it)' : ''}`,
+      )
+      .join(' · '),
+  );
+  // Styled, not plain text: the chips are built by the island, so their rules are the
+  // `:global()` half of the same stylesheet the rows use.
+  check(
+    'the chips are painted, not bare text',
+    chipped.length > 0 &&
+      chipped.every((row) => row.chips.every((chip) => chip.background !== 'rgba(0, 0, 0, 0)')),
+    chipped[0]?.chips.map((chip) => `${chip.text} ${chip.background}`).join(', ') ?? 'no chips',
+  );
+
+  // Leave the field as the later blocks expect it: block 10 types its own chain.
+  await page.fill(INPUT, '');
+  await page.waitForFunction(
+    (selector) => (document.querySelector(selector).textContent ?? '').trim() === '',
+    STATUS,
+    { timeout: 5000 },
+  );
+}
+
+// 10. A count that does not change is re-announced in the same words — measured by
 // observing the region, not by reading its final text once.
 {
   // Three prefixes whose totals are equal, read from the module rather than assumed: a
@@ -484,7 +563,7 @@ let firstHref = null;
   );
 }
 
-// 10. The index is not fetched on any other page.
+// 11. The index is not fetched on any other page.
 {
   const before = indexResponses.length;
   const other = await navigate(page, `${baseUrl}/blog`, { label: 'light /blog' });
@@ -501,7 +580,7 @@ let firstHref = null;
   }
 }
 
-// 11. axe over /search with the listbox open, both schemes.
+// 12. axe over /search with the listbox open, both schemes.
 for (const scheme of ['light', 'dark']) {
   const axeContext = await browser.newContext({ colorScheme: scheme });
   const axePage = await axeContext.newPage();
