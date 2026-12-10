@@ -1,0 +1,13 @@
+rules_version = '2';
+
+// Phase 1 placeholder: deny everything by default (P1-08).
+// The real rules — public reads limited to status == "published", admin-only
+// writes via the `admin` custom claim, append-only reviewEvents — land with
+// P4-04 and must be tested against the emulator.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
