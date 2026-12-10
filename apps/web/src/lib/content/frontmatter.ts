@@ -77,6 +77,28 @@ function isDateField(key: string): key is DateField {
   return (DATE_FIELDS as readonly string[]).includes(key);
 }
 
+/**
+ * A frontmatter shape the audit refuses outright rather than reports — today only a root
+ * merge key, which is invisible to a walk of root items (see the module docstring).
+ *
+ * It carries the line so a caller can report it like any other finding. This is a class
+ * rather than a bare `Error` because `loader.ts` has to tell it apart from a finding on
+ * one hand and from a programming mistake on the other: it prefixes this error with the
+ * entry's path and rethrows anything else (F18 — the throw used to escape the loader's
+ * per-file loop, so the build log named the audit's own source line instead of the
+ * author's entry).
+ */
+export class DateAuditError extends Error {
+  /** 1-based line number inside the file. */
+  readonly line: number;
+
+  constructor(message: string, line: number) {
+    super(message);
+    this.name = 'DateAuditError';
+    this.line = line;
+  }
+}
+
 /** 1-based line of a character offset in the file, counting from its start. */
 function lineOf(source: string, index: number): number {
   let line = 1;
@@ -106,17 +128,21 @@ export function findDateProblems(source: string): DateProblemFinding[] {
   // A merge key (`<<`) resolves into fields that are never root items, so the date
   // inside one is invisible to this walk while `merge: true` hands it to the schema.
   // Fail closed: the alternative is a green build publishing the day YAML rolled to.
+  //
+  // Where the frontmatter starts in the file, so ranges inside it map to real lines.
+  // Needed by the merge check below as well, which is why it is not folded into the walk.
+  const frontmatterStart = Math.max(0, source.indexOf(text));
+
   const mergeKey = document.contents.items.find(
     (item) => item.key instanceof Scalar && typeof item.key.value === 'symbol',
   );
   if (mergeKey !== undefined) {
-    throw new Error(
+    throw new DateAuditError(
       'Frontmatter uses a YAML merge key (`<<`): write the fields plainly. A date inside a merged map never appears as a root field, so the audit cannot check it and an impossible date there would publish as the day YAML rolls it to.',
+      lineOf(source, frontmatterStart + (mergeKey.key.range?.[0] ?? 0)),
     );
   }
 
-  // Where the frontmatter starts in the file, so ranges inside it map to real lines.
-  const frontmatterStart = Math.max(0, source.indexOf(text));
   const findings: DateProblemFinding[] = [];
 
   for (const item of document.contents.items) {

@@ -57,6 +57,21 @@ describe('termSlug', () => {
     expect(termSlug('日本語')).toBe(termSlug('日本語'));
     expect(termSlug(termSlug('日本語'))).toBe(termSlug('日本語'));
   });
+
+  it('folds whitespace before hashing a non-ASCII term, as the ASCII branch does (F19)', () => {
+    // A stray space in a YAML tag is invisible on the page but used to produce a second
+    // tag page with the same label, splitting the entries between them — while the ASCII
+    // branch merges the same difference through `[^a-z0-9]+`. Measured before the fix:
+    // `日本語` → term-77710a, `日本語 ` → term-d684a1, ` 日本語` → term-66dc3d.
+    const variants = ['日本語', '日本語 ', ' 日本語', '日本語\t', '  日本語  '].map((term) => termSlug(term));
+
+    expect(new Set(variants).size, variants.join(' ')).toBe(1);
+    expect(variants[0]).toBe(termSlug('日本語'));
+
+    // The ASCII half of the same rule, so the two branches cannot drift apart.
+    expect(termSlug('AI  &  ML')).toBe(termSlug('AI & ML'));
+    expect(termSlug('AI  &  ML')).toBe('ai-ml');
+  });
 });
 
 describe('blogTags', () => {

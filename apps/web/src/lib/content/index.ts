@@ -11,9 +11,11 @@
  * `entries.ts`-shaped types (`BlogEntryLike`, `ProjectEntryLike`) are structural: the
  * `CollectionEntry<'blog'>` objects `getCollection` returns satisfy them as they are.
  */
+export * from './fold';
 export * from './order';
 export * from './pagination';
 export * from './posts';
 export * from './reading-time';
+export * from './search';
 export * from './taxonomy';
 export * from './types';

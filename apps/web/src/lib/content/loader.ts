@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { glob } from 'astro/loaders';
 import type { Loader } from 'astro/loaders';
-import { findDateProblems, type DateProblemFinding } from './frontmatter';
+import { findDateProblems, DateAuditError, type DateProblemFinding } from './frontmatter';
 
 /**
  * The `glob` loader plus a frontmatter date audit over the raw files.
@@ -25,6 +25,31 @@ function describe(finding: DateProblemFinding): string {
   return finding.problem === 'impossible-day'
     ? `${finding.value} is not a real calendar day`
     : `${finding.value} has no timezone — add Z or an offset (2026-11-18T10:30:00Z), or drop the time`;
+}
+
+/**
+ * The audit's problems for one file, each prefixed with the path the author edits.
+ *
+ * The path is added here rather than by `findDateProblems` because that function is
+ * handed a string and does not know where it came from. That is also why the merge-key
+ * refusal had to be caught here: thrown from inside the audit it escaped this loop, the
+ * build log showed the audit's own `frontmatter.ts` line, and the author was told what
+ * was wrong without being told which entry (F18).
+ */
+function auditFile(root: string, base: string, file: string): string[] {
+  const source = readFileSync(join(root, file), 'utf8');
+
+  try {
+    return findDateProblems(source).map(
+      (finding) => `${base}/${file}:${finding.line} ${finding.field}: ${describe(finding)}`,
+    );
+  } catch (error) {
+    // Only the audit's own refusal is a reportable problem. Anything else is a bug in
+    // this module and must keep its stack the way a throw normally would.
+    if (!(error instanceof DateAuditError)) throw error;
+
+    return [`${base}/${file}:${error.line} ${error.message}`];
+  }
 }
 
 export function auditedMarkdownLoader({ pattern, base }: { pattern: string[]; base: string }): Loader {
@@ -55,11 +80,7 @@ export function auditedMarkdownLoader({ pattern, base }: { pattern: string[]; ba
 
       const problems = files
         .filter((file) => /\.mdx?$/.test(file))
-        .flatMap((file) =>
-          findDateProblems(readFileSync(join(root, file), 'utf8')).map(
-            (finding) => `${base}/${file}:${finding.line} ${finding.field}: ${describe(finding)}`,
-          ),
-        );
+        .flatMap((file) => auditFile(root, base, file));
 
       if (problems.length > 0) {
         throw new Error(

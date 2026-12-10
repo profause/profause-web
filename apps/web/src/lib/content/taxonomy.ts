@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { fold } from './fold';
 import { compareText } from './order';
 import { compareByPublishedAtDesc } from './posts';
 import type { BlogEntryLike } from './types';
@@ -54,18 +55,9 @@ export function taxonomyHref(kind: TaxonomyKind, slug: string): string {
   return `/blog/${kind}/${slug}`;
 }
 
-/** The text a slug is built from: compatibility-decomposed, marks dropped, lowercased. */
-function foldTerm(term: string): string {
-  return term
-    .normalize('NFKD')
-    // Drop the combining marks NFKD split off, so `déjà` becomes `deja`.
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase();
-}
-
 /** A URL-safe segment for a term: lowercase, alphanumerics joined by single dashes. */
 export function termSlug(term: string): string {
-  const folded = foldTerm(term);
+  const folded = fold(term);
   const slug = folded.replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
   if (slug.length > 0) return slug;
 
@@ -73,7 +65,20 @@ export function termSlug(term: string): string {
   // `term` fallback put unrelated tags on one page, so the folded text's digest keeps
   // them distinct while the URL stays ASCII. Already-slugged input (`term-a1b2c3`)
   // passes through unchanged, because it has alphanumerics and takes the branch above.
-  const digest = createHash('sha256').update(folded).digest('hex').slice(0, 6);
+  //
+  // The text is trimmed and its inner whitespace collapsed first, because the ASCII
+  // branch merges `AI & ML` and `AI  &  ML` through `[^a-z0-9]+` while a digest of the
+  // raw text would not: a stray space in a YAML tag is invisible on the page, and two
+  // pages labelled `日本語` splitting the entries between them is the one thing the
+  // digest exists to prevent (F19).
+  //
+  // This namespace is not reserved: an authored tag spelled `term-77710a` takes the
+  // ASCII branch above and lands on the same slug as `日本語`. That merges two pages
+  // rather than requiring authors to know a prefix rule.
+  const digest = createHash('sha256')
+    .update(folded.trim().replace(/\s+/g, ' '))
+    .digest('hex')
+    .slice(0, 6);
 
   return `term-${digest}`;
 }

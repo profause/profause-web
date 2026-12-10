@@ -439,6 +439,69 @@ describe('project frontmatter', () => {
     }
   });
 
+  it('pins the two link fields from both sides: http(s) with parts, nothing else (P3-03)', () => {
+    // `repoUrl` and `liveUrl` become rendered `href`s on the project detail page, so the
+    // question this test answers is "which strings may reach an anchor at all".
+    for (const value of [
+      'https://github.com/profause/profause-web',
+      'https://github.com/profause/profause-web#readme',
+      'https://example.com/projects/review-desk/?tab=review',
+      'http://localhost:4321',
+      'HTTPS://EXAMPLE.COM/UPPER',
+    ]) {
+      expect(
+        projectFrontmatterSchema.safeParse({ ...validProject, repoUrl: value, liveUrl: value }).success,
+        `expected ${value} to be accepted`,
+      ).toBe(true);
+    }
+
+    // Every rejection is a string an anchor would happily render: a scheme that runs
+    // script, a scheme the browser does not know, a protocol-relative path (which takes
+    // the site's scheme and a foreign host), a site-relative path (wrong field: this one
+    // is an outbound link), a missing scheme, and the empty string.
+    for (const value of [
+      'javascript:alert(1)',
+      'data:text/html,hello',
+      'vbscript:msgbox(1)',
+      'ftp://example.com',
+      'mailto:profause@example.com',
+      'git://github.com/profause/profause-web.git',
+      '//example.com/profause-web',
+      '/projects/profause-web',
+      'github.com/profause/profause-web',
+      '',
+      '   ',
+    ]) {
+      for (const field of ['repoUrl', 'liveUrl'] as const) {
+        const result = projectFrontmatterSchema.safeParse({ ...validProject, [field]: value });
+
+        expect(result.success, `expected ${field} ${JSON.stringify(value)} to be rejected`).toBe(false);
+        expect(firstIssuePath(result), `${field} ${JSON.stringify(value)}`).toBe(field);
+      }
+    }
+
+    // A number is the other shape YAML hands over: `repoUrl: 2026` is a number, not text.
+    expect(projectFrontmatterSchema.safeParse({ ...validProject, repoUrl: 2026 }).success).toBe(false);
+  });
+
+  it('keeps both links on the parsed entry, which is what the detail page reads (P3-03)', () => {
+    // The detail page destructures `entry.data.repoUrl` and `liveUrl`; a schema that
+    // validated them but dropped them would type-check and render no link. Asserting the
+    // output, not just `success`, is what makes that failure visible here.
+    const parsed = projectFrontmatterSchema.parse({
+      ...validProject,
+      repoUrl: 'https://github.com/profause/profause-web',
+      liveUrl: 'https://profause.online',
+    });
+
+    expect(parsed.repoUrl).toBe('https://github.com/profause/profause-web');
+    expect(parsed.liveUrl).toBe('https://profause.online');
+
+    const withoutLinks: ProjectFrontmatter = projectFrontmatterSchema.parse(validProject);
+    expect(withoutLinks.repoUrl).toBeUndefined();
+    expect(withoutLinks.liveUrl).toBeUndefined();
+  });
+
   it('rejects an endDate earlier than startDate', () => {
     const result = projectFrontmatterSchema.safeParse({ ...validProject, endDate: '2026-02-28' });
 
