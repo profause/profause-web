@@ -16,12 +16,16 @@ parsePublicEnv({ ...fileEnv, ...process.env });
 export default defineConfig({
   // Static generation is an architectural constraint (docs/ARCHITECTURE.md §1, ADR-001).
   output: 'static',
-  // Hosting serves clean URLs with no trailing slash (firebase.json: cleanUrls +
-  // trailingSlash: false), so emit `route.html` per route and let every URL Astro
-  // generates (`Astro.url`, `import.meta.env.BASE_URL` links) match what the
-  // deployed host answers with 200 instead of a redirect (P1-08, Phase 2 nav links).
+  // Hosting answers extensionless URLs with no trailing slash (firebase.json:
+  // cleanUrls + trailingSlash: false). `build.format: 'directory'` emits
+  // `route/index.html`, which hosting serves at `/route`, and `Astro.url.pathname`
+  // reports that same `/route`, so anything derived from it (canonicals, og:url,
+  // aria-current, breadcrumbs) is a URL the host answers with 200. `format: 'file'`
+  // would emit `route.html` and give `Astro.url.pathname` the `/route.html` form
+  // that hosting 301s to `/route` — a redirect behind every derived URL (P1-08,
+  // Phase 2 nav links).
   trailingSlash: 'never',
-  build: { format: 'file' },
+  build: { format: 'directory' },
   vite: {
     plugins: [tailwindcss()],
   },
