@@ -1,7 +1,9 @@
 // @ts-check
 import { defineConfig } from 'astro/config';
 import mdx from '@astrojs/mdx';
+import react from '@astrojs/react';
 import sitemap from '@astrojs/sitemap';
+import keystatic from '@keystatic/astro';
 import tailwindcss from '@tailwindcss/vite';
 import { loadEnv } from 'vite';
 import { parsePublicEnv } from './src/lib/env';
@@ -14,6 +16,28 @@ import { parsePublicEnv } from './src/lib/env';
 const mode = process.env.NODE_ENV === 'development' ? 'development' : 'production';
 const fileEnv = loadEnv(mode, process.cwd(), '');
 parsePublicEnv({ ...fileEnv, ...process.env });
+
+/**
+ * The editor is a **dev-only** integration, and this is the guard that keeps it out of
+ * the public site (P3-04, ADR-001 revisit).
+ *
+ * `command` is the first argument the Astro CLI was given — `dev`, `build`, `check`,
+ * `sync`. Not `NODE_ENV`: that is a shell variable anyone can flip, and flipping it
+ * must not be able to put a React admin bundle on a static site. With the editor
+ * excluded, `keystatic()` and the React renderer are never registered, so `astro
+ * build` compiles no `.jsx`/`.tsx` island and emits nothing from either package.
+ *
+ * The guard is asserted on the artefact rather than trusted: `scripts/verify/
+ * keystatic.mjs` fails the build if `dist/` carries a `/keystatic` route, lists it in
+ * the sitemap, or contains any emitted file mentioning `keystatic`. Removing this
+ * condition makes those assertions fail, which is the control measured for the task.
+ *
+ * `astro check` in the root `verify` does not build, so including the integration
+ * there would be harmless — but it is not included, because the only two states worth
+ * having are "dev has the editor" and "everything else does not".
+ */
+const command = process.argv[2];
+const isDev = command === 'dev';
 
 export default defineConfig({
   // Static generation is an architectural constraint (docs/ARCHITECTURE.md §1, ADR-001).
@@ -41,13 +65,18 @@ export default defineConfig({
     // hand-kept route list that drifts the first time a route is added (P2-08). The
     // `404` route is excluded by the integration.
     //
-    // The rule for the two clauses below is a property of the page, not a taste:
+    // The rule for the clauses below is a property of the page, not a taste:
     // **a page that says `noindex` must not be invited by the sitemap**, because a
     // sitemap entry and a `noindex` are two instructions to the same crawler and the
     // site does not get to choose which one it resolves. So `/search` is excluded here
     // while it carries `robots="noindex, follow"`, and `/admin` is excluded here because
     // it will carry `robots="noindex, nofollow"` (F21); until that lands it is a
     // dashboard with no meta, excluded because `public/robots.txt` disallows it.
+    //
+    // `/keystatic` is excluded for a third reason: the editor is dev-only, so a
+    // production build that emitted the route would be a defect, and this filter is the
+    // second half of the guard that keeps it out — `scripts/verify/keystatic.mjs`
+    // asserts both the missing route and its absence here.
     //
     // Either way the exclusion is checked rather than trusted: `scripts/verify/build.mjs`
     // reads each built page's robots meta and the `Disallow:` lines out of the built
@@ -59,9 +88,18 @@ export default defineConfig({
     sitemap({
       filter: (page) => {
         const { pathname } = new URL(page);
-        return !page.endsWith('/404') && pathname !== '/search' && !pathname.startsWith('/admin');
+        return (
+          !page.endsWith('/404') &&
+          pathname !== '/search' &&
+          !pathname.startsWith('/admin') &&
+          !pathname.startsWith('/keystatic')
+        );
       },
     }),
+    // The editor and the React renderer it needs, in `astro dev` only. `@astrojs/react`
+    // is registered here and nowhere else: no page imports a React island, so a
+    // production build has no reason to compile one (see `isDev` above).
+    ...(isDev ? [react(), keystatic()] : []),
   ],
   markdown: {
     shikiConfig: {
