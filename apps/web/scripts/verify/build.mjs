@@ -260,8 +260,21 @@ check(
   `${sitemapUrls.size} URLs`,
 );
 
+/**
+ * Pages that are exempt from the sitemap rule below, named so the exemption is a
+ * decision rather than an accident of a loop that starts at `index.html`.
+ *
+ * `404.html` carries `noindex` **and** matches `Disallow: /404`, which is exactly the
+ * combination the rule fails — and it is right for a status page: a URL that always
+ * answers 404 has no indexing path, so the `Disallow:` line neither helps nor hurts.
+ * For a real page the same pair is the one thing worse than either instruction alone,
+ * because a disallowed URL is never fetched and its meta is therefore never read.
+ * The 404's own assertions are section 6.
+ */
+const STATUS_PAGES = new Set(['404.html']);
+
 const pageRoutes = builtPages
-  .filter((page) => page !== '404.html')
+  .filter((page) => !STATUS_PAGES.has(page))
   .map((page) => {
     const route = page.replace(/index\.html$/, '').replace(/\/$/, '');
     return route === '' ? '/' : `/${route}`;
@@ -276,14 +289,42 @@ for (const route of pageRoutes) {
   check(`${route}: canonical is the served URL`, canonical === expected, canonical || 'missing');
   check(`${route}: og:url matches the canonical`, ogUrl === canonical, ogUrl || 'missing');
   check(`${route}: no canonical ends in .html`, !canonical.endsWith('.html'), canonical);
-  const isContent = !disallowed.some((prefix) => route.startsWith(prefix));
+
+  // The sitemap instruction is read out of the page, not out of a list of routes: the
+  // page says `noindex` or it does not, and that is the half the sitemap must agree
+  // with. Deriving it from `robots.txt` alone was wrong in both directions — it demanded
+  // that `/search` be listed (a page robots.txt has no reason to disallow) and it would
+  // have accepted a listed page whose own meta says "do not index this".
+  const robotsMetas = [...html.matchAll(/<meta name="robots" content="([^"]*)"/g)];
+  const robotsMeta = robotsMetas[0]?.[1];
+  const saysNoindex = robotsMeta !== undefined && /\bnoindex\b/.test(robotsMeta);
+  const blocked = disallowed.some((prefix) => route.startsWith(prefix));
   check(
-    isContent
-      ? `${route}: is listed in the sitemap`
-      : `${route}: stays out of the sitemap (robots.txt disallows it)`,
-    isContent ? sitemapUrls.has(expected) : !sitemapUrls.has(expected),
-    expected,
+    `${route}: carries at most one robots meta`,
+    robotsMetas.length <= 1,
+    `${robotsMetas.length} found`,
   );
+
+  if (saysNoindex) {
+    check(
+      `${route}: a noindex page must not be listed in the sitemap`,
+      !sitemapUrls.has(expected),
+      `${expected}${sitemapUrls.has(expected) ? ' is listed' : ''}`,
+    );
+    check(
+      `${route}: a noindex page must not be disallowed by robots.txt`,
+      !blocked,
+      `meta "${robotsMeta}", disallowed by ${disallowed.filter((prefix) => route.startsWith(prefix)).join(', ')}`,
+    );
+  } else {
+    check(
+      blocked
+        ? `${route}: stays out of the sitemap (robots.txt disallows it)`
+        : `${route}: is listed in the sitemap`,
+      blocked ? !sitemapUrls.has(expected) : sitemapUrls.has(expected),
+      expected,
+    );
+  }
 }
 
 // 6. The 404 page must be indexable-never and canonical-free.
