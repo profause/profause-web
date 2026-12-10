@@ -1,0 +1,231 @@
+import { describe, expect, it } from 'vitest';
+import { MAX_INDEXED_BODY, buildSearchIndex, searchIndex, type SearchIndex } from './search';
+import type { BlogData, BlogEntryLike, ProjectData, ProjectEntryLike } from './types';
+
+/**
+ * Search is the one helper whose output a reader sees as a ranked list, so the tests
+ * below are about ranking as much as matching: a query that returns the right documents
+ * in the wrong order is a worse answer than the same query returning two.
+ */
+
+function post(id: string, data: Partial<BlogData> = {}, body = ''): BlogEntryLike {
+  return {
+    id,
+    body,
+    data: {
+      title: id,
+      description: `${id} summary`,
+      publishedAt: new Date('2026-11-01T00:00:00Z'),
+      author: 'profause',
+      tags: [],
+      category: 'content',
+      draft: false,
+      ...data,
+    },
+  };
+}
+
+function project(id: string, data: Partial<ProjectData> = {}, body = ''): ProjectEntryLike {
+  return {
+    id,
+    body,
+    data: {
+      title: id,
+      summary: `${id} summary`,
+      stack: ['Astro'],
+      startDate: new Date('2026-11-01T00:00:00Z'),
+      featured: false,
+      draft: false,
+      ...data,
+    },
+  };
+}
+
+function titles(results: ReturnType<typeof searchIndex>): string[] {
+  return results.map((result) => result.title);
+}
+
+const index = buildSearchIndex({
+  posts: [
+    post('dedupe', {
+      title: 'Dedupe keys that survive the feed',
+      description: 'Canonical URLs and a hash.',
+      tags: ['firestore', 'rss'],
+    }),
+    post('frontmatter', {
+      title: 'Make bad frontmatter break the build',
+      description: 'A date that does not exist.',
+      tags: ['yaml'],
+    }),
+    post('cafe', {
+      title: 'Déjà vu in the feed',
+      description: 'Accents, folded.',
+      tags: ['café'],
+    }),
+    post('draft-post', { title: 'Unpublished secret', draft: true, tags: ['firestore'] }),
+  ],
+  projects: [
+    project('review-desk', {
+      title: 'Review desk',
+      summary: 'Scheduled ingestion and an approval queue.',
+      stack: ['TypeScript', 'Cloud Functions'],
+    }),
+    project('draft-project', { title: 'Draft project', draft: true }),
+  ],
+});
+
+describe('buildSearchIndex', () => {
+  it('indexes published entries of both kinds and nothing else', () => {
+    // Drafts are filtered at the index boundary, not by the caller: `getCollection`
+    // returns them, and an index the browser receives is a page for a draft's purposes.
+    expect(index.documents.map((document) => document.title)).toEqual([
+      'Dedupe keys that survive the feed',
+      'Déjà vu in the feed',
+      'Make bad frontmatter break the build',
+      'Review desk',
+    ]);
+  });
+
+  it('gives each document the route its page is built at', () => {
+    const byHref = Object.fromEntries(index.documents.map((document) => [document.href, document.kind]));
+
+    expect(byHref).toMatchObject({
+      '/blog/dedupe': 'article',
+      '/projects/review-desk': 'project',
+    });
+  });
+
+  it('keeps fenced code out of the body it stores', () => {
+    // Code is where function names and constants live; matching them would return an
+    // article for a query about an identifier it merely quotes, and the payload would
+    // carry the listing. The prose around the fence is what is indexed.
+    const withCode = buildSearchIndex({
+      posts: [post('code', { title: 'A listing' }, 'prose about a feed\n\n```ts\nconst canaryIdentifier = 1;\n```\n')],
+      projects: [],
+    });
+
+    expect(withCode.documents[0]?.body).toBe('prose about a feed');
+    expect(searchIndex(withCode, 'canaryIdentifier')).toEqual([]);
+    expect(titles(searchIndex(withCode, 'prose'))).toEqual(['A listing']);
+  });
+
+  it('caps the body it stores and says which cost that is', () => {
+    // Measured: 15 kB of JSON for the five shipped entries, so an uncapped body grows the
+    // payload linearly. The cap is a documented limit, not an accident — a term that
+    // appears only past it is genuinely not found, which is why the test asserts both
+    // halves rather than only the size.
+    const filler = Array.from({ length: 900 }, (_, index) => `word${index}`).join(' ');
+    const capped = buildSearchIndex({
+      posts: [
+        post('long', { title: 'A long piece' }, `${filler} endingcanary lastword`),
+        post('short', { title: 'A short piece' }, 'shortcanary here'),
+      ],
+      projects: [],
+    });
+
+    const body = capped.documents.find((document) => document.href === '/blog/long')?.body ?? '';
+
+    expect(body.length).toBeLessThanOrEqual(MAX_INDEXED_BODY);
+    expect(searchIndex(capped, 'shortcanary').map((result) => result.href)).toEqual(['/blog/short']);
+    expect(searchIndex(capped, 'endingcanary')).toEqual([]);
+    // The first words of the same article are still indexed, so the cap removes the tail
+    // rather than the document.
+    expect(searchIndex(capped, 'word1').map((result) => result.href)).toEqual(['/blog/long']);
+  });
+
+  it('is byte-identical for the same entries in a different order', () => {
+    // The index is served as a static payload: an unstable order would look like a
+    // change to every client on every build.
+    const reversed = buildSearchIndex({
+      posts: [post('b', { title: 'B' }), post('a', { title: 'A' })],
+      projects: [],
+    });
+    const forwards = buildSearchIndex({
+      posts: [post('a', { title: 'A' }), post('b', { title: 'B' })],
+      projects: [],
+    });
+
+    expect(JSON.stringify(reversed)).toBe(JSON.stringify(forwards));
+  });
+});
+
+describe('searchIndex', () => {
+  it('returns nothing for an empty or whitespace-only query', () => {
+    // The alternative — returning every document — makes a focused combobox list the
+    // whole site and answers a question nobody asked.
+    for (const query of ['', '   ', '\t\n']) {
+      expect(searchIndex(index, query), JSON.stringify(query)).toEqual([]);
+    }
+  });
+
+  it('returns nothing for a query that matches nothing', () => {
+    expect(searchIndex(index, 'kubernetes')).toEqual([]);
+    expect(searchIndex(index, 'astro kubernetes')).toEqual([]);
+  });
+
+  it('is case- and accent-insensitive, and matches the folded tag too', () => {
+    expect(titles(searchIndex(index, 'DEJA'))).toEqual(['Déjà vu in the feed']);
+    expect(titles(searchIndex(index, 'déjà'))).toEqual(['Déjà vu in the feed']);
+    expect(titles(searchIndex(index, 'cafe'))).toEqual(['Déjà vu in the feed']);
+    expect(titles(searchIndex(index, 'CAFÉ'))).toEqual(['Déjà vu in the feed']);
+  });
+
+  it('treats a multi-token query as a conjunction', () => {
+    // "firestore rss" matches one article; "firestore approval" matches none, because no
+    // single document mentions both — the alternative returns everything that mentions
+    // either, which reads as a search that ignores half the query.
+    expect(titles(searchIndex(index, 'firestore rss'))).toEqual(['Dedupe keys that survive the feed']);
+    expect(searchIndex(index, 'firestore approval')).toEqual([]);
+  });
+
+  it('ranks a title hit above a body hit', () => {
+    const ranked = buildSearchIndex({
+      posts: [
+        post('mention', { title: 'A general piece' }, 'This article mentions caching once.'),
+        post('about', { title: 'Caching in practice' }, 'Unrelated body.'),
+      ],
+      projects: [],
+    });
+
+    expect(titles(searchIndex(ranked, 'caching'))).toEqual(['Caching in practice', 'A general piece']);
+    expect(searchIndex(ranked, 'caching')[0]?.score).toBeGreaterThan(
+      searchIndex(ranked, 'caching')[1]?.score ?? 0,
+    );
+  });
+
+  it('ranks a project by its stack as well as its title', () => {
+    expect(titles(searchIndex(index, 'cloud functions'))).toEqual(['Review desk']);
+    expect(titles(searchIndex(index, 'review'))).toEqual(['Review desk']);
+  });
+
+  it('applies the limit after ranking, and rejects a limit that is not a positive integer', () => {
+    const many = buildSearchIndex({
+      posts: Array.from({ length: 5 }, (_, position) =>
+        post(`post-${position}`, { title: `Astro note ${position}` }),
+      ),
+      projects: [],
+    });
+
+    expect(searchIndex(many, 'astro')).toHaveLength(5);
+    expect(searchIndex(many, 'astro', { limit: 2 })).toHaveLength(2);
+    expect(titles(searchIndex(many, 'astro', { limit: 2 }))).toEqual(['Astro note 0', 'Astro note 1']);
+
+    for (const limit of [0, -1, 1.5, Number.NaN]) {
+      expect(() => searchIndex(many, 'astro', { limit })).toThrow(
+        `limit must be a positive integer, received ${String(limit)}`,
+      );
+    }
+  });
+
+  it('orders ties by title, so the same query always lists the same results', () => {
+    const tied: SearchIndex = buildSearchIndex({
+      posts: [post('z', { title: 'Same title' }), post('a', { title: 'Same title' })],
+      projects: [],
+    });
+    const first = titles(searchIndex(tied, 'same'));
+    const second = titles(searchIndex(tied, 'same'));
+
+    expect(first).toEqual(second);
+    expect(searchIndex(tied, 'same').map((result) => result.href)).toEqual(['/blog/a', '/blog/z']);
+  });
+});

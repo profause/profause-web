@@ -15,5 +15,6 @@ export * from './order';
 export * from './pagination';
 export * from './posts';
 export * from './reading-time';
+export * from './search';
 export * from './taxonomy';
 export * from './types';
