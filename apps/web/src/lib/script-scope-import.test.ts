@@ -1,0 +1,212 @@
+/**
+ * The gate's script scope, pointed at temporary directories.
+ *
+ * This is the in-tree control for the half of the sweep the real build cannot exercise:
+ * after P4R-01 the site emits no `.js` file at all, so nothing in `dist` proves the file
+ * filter still matches, the empty-body skip still skips, or an `application/ld+json` body
+ * is still exempt. A planted tree in `/tmp` is the only run that can.
+ *
+ * The module is imported, never copied, and the assertions name the gate's own ids: a copy
+ * of the rule here would stay green over a gate that had stopped matching, which is the
+ * shape this phase exists to remove.
+ */
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { scriptScopeChecks } from '../../scripts/verify/script-scope.mjs';
+
+const made: string[] = [];
+
+/** A throwaway `dist` with exactly these files. */
+function fixture(files: Record<string, string>): string {
+  const dir = mkdtempSync(join(tmpdir(), 'script-scope-'));
+  made.push(dir);
+  for (const [name, body] of Object.entries(files)) {
+    const path = join(dir, name);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, body);
+  }
+  return dir;
+}
+
+const checks = (dir: string): Map<string, { ok: boolean; detail: string }> =>
+  new Map(scriptScopeChecks(dir).map(({ id, ok, detail }) => [id, { ok, detail }]));
+
+const page = (body: string): string =>
+  `<!doctype html><html><head><meta charset="utf-8"><title>t</title></head><body>${body}</body></html>`;
+
+afterEach(() => {
+  for (const dir of made.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+describe('script scope', () => {
+  it('fails `no firebase in emitted script` for a planted .js file, and passes without it', () => {
+    const planted = checks(
+      fixture({
+        'index.html': page('<p>prose only</p>'),
+        '_astro/probe.js': 'export const bundled = "firebase";\n',
+      }),
+    );
+    expect(planted.get('no firebase in emitted script')?.ok).toBe(false);
+    expect(planted.get('no firebase in emitted script')?.detail).toContain('_astro/probe.js');
+
+    const clean = checks(
+      fixture({
+        'index.html': page('<p>prose that says Firebase in text</p>'),
+        '_astro/probe.js': 'export const bundled = 1;\n',
+      }),
+    );
+    expect(clean.get('no firebase in emitted script')?.ok).toBe(true);
+  });
+
+  it('sweeps .mjs and .JS files, not only .js', () => {
+    for (const name of ['_astro/probe.mjs', '_astro/PROBE.JS']) {
+      const planted = checks(
+        fixture({ 'index.html': page('<p>prose only</p>'), [name]: 'x = "firebase";\n' }),
+      );
+      // In scope means the body was read, which is what the firebase id failing proves.
+      expect(planted.get('no firebase in emitted script')?.ok, name).toBe(false);
+      expect(planted.get('no firebase in emitted script')?.detail, name).toContain(name);
+      expect(
+        planted.get('the script scan reads scripts (a pass must not mean zero)')?.detail,
+      ).toContain('1 .js file(s)');
+    }
+  });
+
+  it('does not count an empty .js file as a body read', () => {
+    const empty = checks(
+      fixture({ 'index.html': page('<p>no script here</p>'), '_astro/empty.js': '\n  \n' }),
+    );
+    expect(empty.get('the script scan reads scripts (a pass must not mean zero)')?.ok).toBe(false);
+    expect(
+      empty.get('the script scan reads scripts (a pass must not mean zero)')?.detail,
+    ).toContain('0 .js file(s), 0 inline body(ies) scanned');
+
+    const withBody = checks(
+      fixture({
+        'index.html': page('<p>no script here</p>'),
+        '_astro/body.js': 'export const a = 1;\n',
+      }),
+    );
+    expect(withBody.get('the script scan reads scripts (a pass must not mean zero)')?.ok).toBe(
+      true,
+    );
+  });
+
+  it('fails the scan id over a directory with no script at all', () => {
+    const nothing = checks(fixture({ 'index.html': page('<p>no script here</p>') }));
+    expect(nothing.get('the script scan reads scripts (a pass must not mean zero)')?.ok).toBe(
+      false,
+    );
+    expect(
+      nothing.get('the script scan reads scripts (a pass must not mean zero)')?.detail,
+    ).toContain('0 .js file(s), 0 inline body(ies) scanned');
+  });
+
+  it('fails `no script tag loads from another origin` for a remote and a bare src', () => {
+    for (const tag of [
+      "<SCRIPT SRC='//www.gstatic.com/firebasejs/10/app.js'>",
+      '<script src>',
+      '<script src="https://www.gstatic.com/firebasejs/10/app.js">',
+    ]) {
+      const planted = checks(fixture({ 'index.html': page(`${tag}</script>`) }));
+      expect(planted.get('no script tag loads from another origin')?.ok, tag).toBe(false);
+      expect(planted.get('no script tag loads from another origin')?.detail, tag).toContain(
+        'index.html loads',
+      );
+      // A script loaded from elsewhere is not a body: it must not be counted as one.
+      expect(planted.get('the script scan reads scripts (a pass must not mean zero)')?.ok).toBe(
+        false,
+      );
+      expect(
+        planted.get('the script scan reads scripts (a pass must not mean zero)')?.detail,
+      ).toContain('1 script tag(s) with src');
+    }
+  });
+
+  it('fails `no external script src` for a same-origin src that dist does not contain', () => {
+    const missing = checks(
+      fixture({ 'index.html': page('<script src="/_astro/missing.js"></script>') }),
+    );
+    // Same origin, so the origin id stays silent and this one answers: a different question,
+    // as the gate's own comment says.
+    expect(missing.get('no script tag loads from another origin')?.ok).toBe(true);
+    expect(missing.get('no external script src')?.ok).toBe(false);
+    expect(missing.get('no external script src')?.detail).toContain(
+      'dist has no _astro/missing.js',
+    );
+  });
+
+  it('leaves a same-origin src that dist contains green, and reds one id when the file is gone', () => {
+    // The green neighbour for the `src` family: a red case proves an id *can* fire, this
+    // proves it fires for the reason the id names and not for "any src at all".
+    const present = checks(
+      fixture({
+        'index.html': page('<script src="/_astro/probe-src.js"></script>'),
+        '_astro/probe-src.js': 'export const sameOrigin = 1;\n',
+      }),
+    );
+    for (const id of [
+      'the script scan reads scripts (a pass must not mean zero)',
+      'no firebase in emitted script',
+      'no script tag loads from another origin',
+      'no external script src',
+    ]) {
+      expect(present.get(id)?.ok, id).toBe(true);
+    }
+
+    const gone = checks(
+      fixture({ 'index.html': page('<script src="/_astro/probe-src.js"></script>') }),
+    );
+    expect(gone.get('no script tag loads from another origin')?.ok).toBe(true);
+    expect(gone.get('no firebase in emitted script')?.ok).toBe(true);
+    expect(gone.get('no external script src')?.ok).toBe(false);
+    expect(gone.get('no external script src')?.detail).toContain('dist has no _astro/probe-src.js');
+  });
+
+  it('leaves a legitimate module body green beside a planted sdk body', () => {
+    const mixed = checks(
+      fixture({
+        'index.html': page(
+          '<script type="module">document.documentElement.dataset.x = "1";</script>' +
+            '<script type="module">window.sdk = "firebase";</script>',
+        ),
+      }),
+    );
+    expect(mixed.get('no firebase in emitted script')?.ok).toBe(false);
+    expect(mixed.get('no firebase in emitted script')?.detail).toContain(
+      'index.html (inline script)',
+    );
+    expect(
+      mixed.get('the script scan reads scripts (a pass must not mean zero)')?.detail,
+    ).toContain('module 2 — 0 .js file(s), 2 inline body(ies) scanned');
+  });
+
+  it('exempts prose-in-a-script-tag by attribute, in any case and quoting, and nothing else', () => {
+    const exempt = checks(
+      fixture({
+        'index.html': page(
+          '<script TYPE="application/ld+json">{"note":"Firebase"}</script>' +
+            "<script type='application/ld+json'>{'note':'Firebase'}</script>" +
+            '<script type=application/ld+json>{"note":"Firebase"}</script>',
+        ),
+      }),
+    );
+    expect(exempt.get('no firebase in emitted script')?.ok).toBe(true);
+    expect(
+      exempt.get('the script scan reads scripts (a pass must not mean zero)')?.detail,
+    ).toContain('exempt ld+json 3');
+
+    // `data-type` is not `type`: this body is executable and must be scanned.
+    const executable = checks(
+      fixture({
+        'index.html': page('<script data-type="application/ld+json">window.x="firebase"</script>'),
+      }),
+    );
+    expect(executable.get('no firebase in emitted script')?.ok).toBe(false);
+    expect(
+      executable.get('the script scan reads scripts (a pass must not mean zero)')?.detail,
+    ).toContain('untyped 1');
+  });
+});
