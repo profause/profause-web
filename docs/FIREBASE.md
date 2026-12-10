@@ -135,9 +135,13 @@ Two consequences worth stating rather than discovering later:
   `coverImage`, so the association lives in Firestore and the object path is only a naming
   convention. Path-derived association cannot work for the public site: the renderer cannot
   list the bucket, and a download URL's token is not something a page should reconstruct.
-- **`image/*` includes `image/svg+xml`.** An SVG cover can be uploaded by the CLI. Storage
-  serves it from `firebasestorage.googleapis.com`, not from the site's origin. Excluding SVG is
-  a one-line CLI check if the owner wants it.
+- **`image/*` includes `image/svg+xml`, so the CLI identifies a cover by its bytes.** It accepts
+  png, jpeg, gif, webp and avif and **refuses SVG** with `not an image this CLI accepts`; a file
+  named `.png` that is really HTML is refused the same way. The reason is that an SVG served
+  from `firebasestorage.googleapis.com` is an XML document with script and `foreignObject`
+  content, i.e. an XSS payload on a URL the site publishes, and no rule this project has would
+  inspect it — so the check belongs where the bytes are already in hand. The size bound (5 MB) is
+  applied before the write and leaves no object, no `coverImage` and no event behind on refusal.
 
 ## 4. Editorial access, and the authorization that is gone
 
