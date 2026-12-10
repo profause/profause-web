@@ -49,16 +49,21 @@ describe('.env.example', () => {
   /**
    * Two kinds of template line look alike and are not. One whose reader was **deleted**
    * — `FUNCTIONS_ADMIN_EMAILS`, whose allow-list P4R-04 removed — offers a variable
-   * nothing can ever read again: a trap. One whose reader is **planned** —
+   * nothing can ever read again: a trap. One whose reader is **contracted** —
    * `FIREBASE_SERVICE_ACCOUNT_JSON` for the CI snapshot and `tools/editorial`, and
-   * `EDITORIAL_OPERATOR` when P4R-03 lands — is a contract.
+   * `EDITORIAL_OPERATOR` for the local CLI P4R-03 adds (documented in
+   * `docs/ARCHITECTURE.md` §6) — is a contract, and its line and this pin move together
+   * (F57) so that the CLI lane never has to widen them.
    *
    * Pinning the exact set is what keeps the difference visible. Without it, putting the
    * dead line back red nothing at all, because every other assertion here filters on
    * `PUBLIC_` or names one key; a removal whose control cannot fail is not a removal.
    */
   it('carries exactly these variables, so a dead one cannot come back quietly', () => {
-    expect([...example.keys()].sort()).toEqual(['FIREBASE_SERVICE_ACCOUNT_JSON']);
+    expect([...example.keys()].sort()).toEqual([
+      'EDITORIAL_OPERATOR',
+      'FIREBASE_SERVICE_ACCOUNT_JSON',
+    ]);
   });
 
   it('keeps the Admin SDK credential out of the browser and unfilled', () => {
