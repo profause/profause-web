@@ -1,7 +1,7 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { LoaderContext } from 'astro/loaders';
 import { auditedMarkdownLoader, slugMismatchProblems } from './loader';
@@ -43,7 +43,8 @@ function blogEntry(frontmatter: string): string {
 }
 
 afterEach(() => {
-  for (const directory of temporaryDirectories.splice(0)) rmSync(directory, { force: true, recursive: true });
+  for (const directory of temporaryDirectories.splice(0))
+    rmSync(directory, { force: true, recursive: true });
 });
 
 describe('audited markdown loader', () => {
@@ -152,5 +153,31 @@ describe('tolerated slug key', () => {
     expect(slugMismatchProblems('./blog', ['a.mdx'], [])[0]).toContain(
       './blog/a.mdx: the entry is not stored under its file name "a"',
     );
+  });
+});
+
+/**
+ * The rule above compares a file's raw name with the id `glob` stored, and `glob`
+ * slugifies each path segment. The two agree exactly while the names on disk are
+ * already slugs, so that is asserted here as an invariant rather than left to the
+ * coincidence that every file happens to be named that way today: a file called
+ * `My Post.mdx` would be stored as `my-post`, and the failure would read as a frontmatter
+ * problem in a file whose frontmatter is fine (found on `co/p3-04-slug-contract`).
+ */
+describe('the file name is the id', () => {
+  const appRoot = fileURLToPath(new URL('../../..', import.meta.url));
+
+  it('keeps every content file name kebab-case, so the path is already the id', () => {
+    const offenders = ['blog', 'projects'].flatMap((collection) => {
+      const directory = join(appRoot, 'src', 'content', collection);
+
+      return readdirSync(directory)
+        .filter((file) => /\.mdx?$/.test(file))
+        .map((file) => ({ collection, file, id: file.replace(/\.mdx?$/, '') }))
+        .filter(({ id }) => !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id))
+        .map(({ collection: name, file }) => `src/content/${name}/${file}`);
+    });
+
+    expect(offenders).toEqual([]);
   });
 });

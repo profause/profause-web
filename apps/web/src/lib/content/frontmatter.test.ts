@@ -29,11 +29,11 @@ function collectContentFiles(directory: string): string[] {
 
 describe('frontmatter date audit', () => {
   it('flags an unquoted impossible date, the shape YAML silently rolls forward', () => {
-    const findings = findDateProblems(
-      entry("title: 'x'\npublishedAt: 2026-02-30\ndraft: true"),
-    );
+    const findings = findDateProblems(entry("title: 'x'\npublishedAt: 2026-02-30\ndraft: true"));
 
-    expect(findings).toEqual([{ field: 'publishedAt', value: '2026-02-30', line: 3, problem: 'impossible-day' }]);
+    expect(findings).toEqual([
+      { field: 'publishedAt', value: '2026-02-30', line: 3, problem: 'impossible-day' },
+    ]);
   });
 
   it('flags the quoted spelling of the same mistake', () => {
@@ -91,14 +91,17 @@ describe('frontmatter date audit', () => {
       'publishedAt: 2026-11-18 10:30:00Z',
       'publishedAt: 2026-03-01T00:30:00+02:00',
     ]) {
-      expect(findDateProblems(entry(frontmatter)), `expected ${frontmatter} to be accepted`).toEqual(
-        [],
-      );
+      expect(
+        findDateProblems(entry(frontmatter)),
+        `expected ${frontmatter} to be accepted`,
+      ).toEqual([]);
     }
   });
 
   it('ignores a trailing YAML comment and indentation', () => {
-    expect(findDateProblems(entry('publishedAt: 2026-02-30 # a note'))[0]?.value).toBe('2026-02-30');
+    expect(findDateProblems(entry('publishedAt: 2026-02-30 # a note'))[0]?.value).toBe(
+      '2026-02-30',
+    );
     expect(findDateProblems(entry('  publishedAt: 2026-02-30'))).toHaveLength(1);
     // Two shapes that are *not* holes, kept because a control is worth as much as a
     // finding: a space before the colon is still the same key to the parser.
@@ -115,7 +118,9 @@ describe('frontmatter date audit', () => {
     expect(findDateProblems(entry('publishedAt: 2026-11-18T10:00:00'))).toEqual([
       { field: 'publishedAt', value: '2026-11-18T10:00:00', line: 2, problem: 'missing-zone' },
     ]);
-    expect(findDateProblems(entry('publishedAt: 2026-11-18 10:00:00'))[0]?.problem).toBe('missing-zone');
+    expect(findDateProblems(entry('publishedAt: 2026-11-18 10:00:00'))[0]?.problem).toBe(
+      'missing-zone',
+    );
   });
 
   it('does not flag a timestamp that carries a zone', () => {
@@ -125,7 +130,9 @@ describe('frontmatter date audit', () => {
   });
 
   it('reports the impossible day rather than the missing zone when both are wrong', () => {
-    expect(findDateProblems(entry('publishedAt: 2026-02-30T10:00:00'))[0]?.problem).toBe('impossible-day');
+    expect(findDateProblems(entry('publishedAt: 2026-02-30T10:00:00'))[0]?.problem).toBe(
+      'impossible-day',
+    );
   });
 
   it('sees the frontmatter of a file saved with a UTF-8 BOM', () => {
@@ -167,9 +174,11 @@ describe('frontmatter date audit', () => {
 
   it('recognises folded, stripped, kept and explicitly indented block scalars', () => {
     for (const indicator of ['>', '|-', '>+', '|2', '>-2', '|+']) {
-      const frontmatter = [`description: ${indicator}`, '  publishedAt: 2026-02-30', 'title: x'].join(
-        '\n',
-      );
+      const frontmatter = [
+        `description: ${indicator}`,
+        '  publishedAt: 2026-02-30',
+        'title: x',
+      ].join('\n');
 
       expect(findDateProblems(entry(frontmatter)), `indicator ${indicator}`).toEqual([]);
     }
@@ -183,9 +192,9 @@ describe('frontmatter date audit', () => {
 
   it('ignores a body that has no frontmatter or a date outside it', () => {
     expect(findDateProblems('Body only.\n')).toEqual([]);
-    expect(
-      findDateProblems(entry('title: x').replace('Body.', 'publishedAt: 2026-02-30')),
-    ).toEqual([]);
+    expect(findDateProblems(entry('title: x').replace('Body.', 'publishedAt: 2026-02-30'))).toEqual(
+      [],
+    );
   });
 
   it('reads frontmatter whose closing fence ends the file (F1)', () => {
@@ -259,11 +268,7 @@ describe('frontmatter date audit', () => {
   it('still flags a real field that sits next to a nested mapping (F2)', () => {
     // The nesting rule must not blind the audit: a genuine field at the block's base
     // indentation is audited exactly as before.
-    const frontmatter = [
-      'seo:',
-      '  publishedAt: 2026-02-30',
-      'publishedAt: 2026-02-30',
-    ].join('\n');
+    const frontmatter = ['seo:', '  publishedAt: 2026-02-30', 'publishedAt: 2026-02-30'].join('\n');
 
     expect(findDateProblems(entry(frontmatter))).toEqual([
       { field: 'publishedAt', value: '2026-02-30', line: 4, problem: 'impossible-day' },
@@ -278,7 +283,8 @@ describe('frontmatter date audit', () => {
     const shapes: Record<string, (value: string) => string> = {
       'flow mapping': (value) => `---\n{title: x, publishedAt: ${value}}\n---\n\nBody.\n`,
       'next-line value': (value) => `---\ntitle: x\npublishedAt:\n  ${value}\n---\n\nBody.\n`,
-      'timestamp tag': (value) => `---\ntitle: x\npublishedAt: !!timestamp ${value}\n---\n\nBody.\n`,
+      'timestamp tag': (value) =>
+        `---\ntitle: x\npublishedAt: !!timestamp ${value}\n---\n\nBody.\n`,
       anchor: (value) => `---\ntitle: x\npublishedAt: &d ${value}\n---\n\nBody.\n`,
       'trailing space after the closing fence': (value) =>
         `---\ntitle: x\npublishedAt: ${value}\n--- \n\nBody.\n`,
@@ -288,7 +294,12 @@ describe('frontmatter date audit', () => {
       const findings = findDateProblems(source('2026-02-30'));
 
       expect(findings, name).toEqual([
-        { field: 'publishedAt', value: '2026-02-30', line: expect.any(Number), problem: 'impossible-day' },
+        {
+          field: 'publishedAt',
+          value: '2026-02-30',
+          line: expect.any(Number),
+          problem: 'impossible-day',
+        },
       ]);
       expect(findings[0]?.line, name).toBeGreaterThanOrEqual(2);
       // The control for the same shape: a real day is accepted, so the finding above is

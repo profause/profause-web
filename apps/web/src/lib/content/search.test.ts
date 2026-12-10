@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_INDEXED_BODY, buildSearchIndex, searchIndex, type SearchIndex, type SearchResponse } from './search';
+import {
+  MAX_INDEXED_BODY,
+  buildSearchIndex,
+  searchIndex,
+  type SearchIndex,
+  type SearchResponse,
+} from './search';
 import type { BlogData, BlogEntryLike, ProjectData, ProjectEntryLike } from './types';
 
 /**
@@ -87,7 +93,9 @@ describe('buildSearchIndex', () => {
   });
 
   it('gives each document the route its page is built at', () => {
-    const byHref = Object.fromEntries(index.documents.map((document) => [document.href, document.kind]));
+    const byHref = Object.fromEntries(
+      index.documents.map((document) => [document.href, document.kind]),
+    );
 
     expect(byHref).toMatchObject({
       '/blog/dedupe': 'article',
@@ -100,7 +108,13 @@ describe('buildSearchIndex', () => {
     // article for a query about an identifier it merely quotes, and the payload would
     // carry the listing. The prose around the fence is what is indexed.
     const withCode = buildSearchIndex({
-      posts: [post('code', { title: 'A listing' }, 'prose about a feed\n\n```ts\nconst canaryIdentifier = 1;\n```\n')],
+      posts: [
+        post(
+          'code',
+          { title: 'A listing' },
+          'prose about a feed\n\n```ts\nconst canaryIdentifier = 1;\n```\n',
+        ),
+      ],
       projects: [],
     });
 
@@ -150,11 +164,15 @@ describe('buildSearchIndex', () => {
     const body = capped.documents.find((document) => document.href === '/blog/long')?.body ?? '';
 
     expect(body.length).toBeLessThanOrEqual(MAX_INDEXED_BODY);
-    expect(searchIndex(capped, 'shortcanary').results.map((result) => result.href)).toEqual(['/blog/short']);
+    expect(searchIndex(capped, 'shortcanary').results.map((result) => result.href)).toEqual([
+      '/blog/short',
+    ]);
     expect(searchIndex(capped, 'endingcanary').results).toEqual([]);
     // The first words of the same article are still indexed, so the cap removes the tail
     // rather than the document.
-    expect(searchIndex(capped, 'word1').results.map((result) => result.href)).toEqual(['/blog/long']);
+    expect(searchIndex(capped, 'word1').results.map((result) => result.href)).toEqual([
+      '/blog/long',
+    ]);
   });
 
   it('caps a body with no space in it, and keeps its last character (F25)', () => {
@@ -272,7 +290,9 @@ describe('searchIndex', () => {
     // "firestore rss" matches one article; "firestore approval" matches none, because no
     // single document mentions both — the alternative returns everything that mentions
     // either, which reads as a search that ignores half the query.
-    expect(titles(searchIndex(index, 'firestore rss'))).toEqual(['Dedupe keys that survive the feed']);
+    expect(titles(searchIndex(index, 'firestore rss'))).toEqual([
+      'Dedupe keys that survive the feed',
+    ]);
     expect(searchIndex(index, 'firestore approval').results).toEqual([]);
   });
 
@@ -285,7 +305,10 @@ describe('searchIndex', () => {
       projects: [],
     });
 
-    expect(titles(searchIndex(ranked, 'caching'))).toEqual(['Caching in practice', 'A general piece']);
+    expect(titles(searchIndex(ranked, 'caching'))).toEqual([
+      'Caching in practice',
+      'A general piece',
+    ]);
     expect(searchIndex(ranked, 'caching').results[0]?.score).toBeGreaterThan(
       searchIndex(ranked, 'caching').results[1]?.score ?? 0,
     );
@@ -306,7 +329,10 @@ describe('searchIndex', () => {
 
     expect(searchIndex(many, 'astro').results).toHaveLength(5);
     expect(searchIndex(many, 'astro', { limit: 2 }).results).toHaveLength(2);
-    expect(titles(searchIndex(many, 'astro', { limit: 2 }))).toEqual(['Astro note 0', 'Astro note 1']);
+    expect(titles(searchIndex(many, 'astro', { limit: 2 }))).toEqual([
+      'Astro note 0',
+      'Astro note 1',
+    ]);
 
     for (const limit of [0, -1, 1.5, Number.NaN]) {
       expect(() => searchIndex(many, 'astro', { limit })).toThrow(
@@ -335,7 +361,11 @@ describe('searchIndex', () => {
 
     // (b) under the limit the two numbers agree, which is what makes (a) meaningful.
     const three = buildSearchIndex({
-      posts: [post('a', { title: 'Astro one' }), post('b', { title: 'Astro two' }), post('c', { title: 'Astro three' })],
+      posts: [
+        post('a', { title: 'Astro one' }),
+        post('b', { title: 'Astro two' }),
+        post('c', { title: 'Astro three' }),
+      ],
       projects: [],
     });
 
@@ -374,6 +404,9 @@ describe('searchIndex', () => {
     const second = titles(searchIndex(tied, 'same'));
 
     expect(first).toEqual(second);
-    expect(searchIndex(tied, 'same').results.map((result) => result.href)).toEqual(['/blog/a', '/blog/z']);
+    expect(searchIndex(tied, 'same').results.map((result) => result.href)).toEqual([
+      '/blog/a',
+      '/blog/z',
+    ]);
   });
 });

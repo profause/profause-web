@@ -96,7 +96,10 @@ function collect(entries: readonly BlogEntryLike[], field: 'tags' | 'category'):
 
     for (const term of termsOf(field)(entry)) {
       const slug = termSlug(term);
-      const bucket = bySlug.get(slug) ?? { spellings: new Map<string, number>(), ids: new Set<string>() };
+      const bucket = bySlug.get(slug) ?? {
+        spellings: new Map<string, number>(),
+        ids: new Set<string>(),
+      };
 
       bucket.spellings.set(term, (bucket.spellings.get(term) ?? 0) + 1);
       bucket.ids.add(entry.id);
@@ -104,25 +107,27 @@ function collect(entries: readonly BlogEntryLike[], field: 'tags' | 'category'):
     }
   }
 
-  return [...bySlug.entries()]
-    .map(([slug, bucket]) => {
-      const variants = [...bucket.spellings.entries()]
-        .sort((a, b) => (b[1] === a[1] ? compareText(a[0], b[0]) : b[1] - a[1]))
-        .map(([spelling]) => spelling);
+  return (
+    [...bySlug.entries()]
+      .map(([slug, bucket]) => {
+        const variants = [...bucket.spellings.entries()]
+          .sort((a, b) => (b[1] === a[1] ? compareText(a[0], b[0]) : b[1] - a[1]))
+          .map(([spelling]) => spelling);
 
-      const kind: TaxonomyKind = field === 'tags' ? 'tags' : 'categories';
+        const kind: TaxonomyKind = field === 'tags' ? 'tags' : 'categories';
 
-      return {
-        term: variants[0] ?? slug,
-        slug,
-        href: taxonomyHref(kind, slug),
-        count: bucket.ids.size,
-        variants,
-      };
-    })
-    // Order readers by slug, not by label: a slug is already lowercase, so the list
-    // reads alphabetically instead of capitals-first, and it stays locale-independent.
-    .sort((a, b) => compareText(a.slug, b.slug));
+        return {
+          term: variants[0] ?? slug,
+          slug,
+          href: taxonomyHref(kind, slug),
+          count: bucket.ids.size,
+          variants,
+        };
+      })
+      // Order readers by slug, not by label: a slug is already lowercase, so the list
+      // reads alphabetically instead of capitals-first, and it stays locale-independent.
+      .sort((a, b) => compareText(a.slug, b.slug))
+  );
 }
 
 /** Every tag used by published entries, alphabetical, with usage counts. */
@@ -145,11 +150,15 @@ export function blogCategories(entries: readonly BlogEntryLike[]): TaxonomyTerm[
 export function postsWithTag<T extends BlogEntryLike>(entries: readonly T[], slug: string): T[] {
   const wanted = termSlug(slug);
 
-  return entries
-    .filter((entry) => !entry.data.draft && entry.data.tags.some((tag) => termSlug(tag) === wanted))
-    // Same tiebreak as every other listing: two posts on one day are the normal case
-    // here, because most entries carry a date-only `publishedAt` (T2).
-    .sort(compareByPublishedAtDesc);
+  return (
+    entries
+      .filter(
+        (entry) => !entry.data.draft && entry.data.tags.some((tag) => termSlug(tag) === wanted),
+      )
+      // Same tiebreak as every other listing: two posts on one day are the normal case
+      // here, because most entries carry a date-only `publishedAt` (T2).
+      .sort(compareByPublishedAtDesc)
+  );
 }
 
 /** Published entries in a category, newest first. Unknown slug yields an empty list. */
