@@ -20,7 +20,9 @@ export default [
     ],
   },
   {
-    files: [...JS_FILES, ...TS_FILES],
+    // Core rules apply to frontmatter too: astro-eslint-parser parses it as TS, and
+    // `**/*.astro` here is what makes `no-debugger`, `no-var` and friends reach it.
+    files: [...JS_FILES, ...TS_FILES, '**/*.astro'],
     ...js.configs.recommended,
   },
   {
@@ -47,5 +49,11 @@ export default [
       ],
     },
   },
-  ...astro.configs['flat/recommended'],
+  // The plugin's rules are scoped to `.astro`: its `flat/recommended` array leaves the
+  // rule block unscoped, so `--print-config` resolved astro/* rules onto `.ts` files too.
+  // Entries that already carry a `files` key keep it (`**/.astro/*.ts` and friends).
+  ...astro.configs['flat/recommended'].map((config) => ({
+    ...config,
+    files: config.files ?? ['**/*.astro'],
+  })),
 ];
