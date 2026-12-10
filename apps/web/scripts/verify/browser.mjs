@@ -61,6 +61,7 @@ const outDir = join(tmpdir(), 'profause-browser-checks');
 const scripts = [
   { name: 'a11y', args: (context) => context.routes },
   { name: 'keyboard', args: () => [] },
+  { name: 'search', args: () => [] },
   { name: 'responsive', args: (context) => [context.outDir, ...context.routes] },
   { name: 'theme', args: (context) => [context.routes.find((route) => route !== '/') ?? '/'] },
 ];

@@ -312,6 +312,10 @@
 
       results = searchIndex(index, query, { limit: MAX_RESULTS });
 
+      // F28 changes this call to `{ results, total }`, and the announcement below to the
+      // true total with the shown count when the limit binds ("12 matches, showing 10").
+      // Until that lands this is the honest number available: `results.length` is every
+      // match only while fewer than MAX_RESULTS of them exist.
       if (results.length === 0) {
         render([]);
         close();
