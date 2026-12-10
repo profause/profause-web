@@ -23,7 +23,7 @@
  * `getStaticPaths`, check 1 fails and names the page that should not exist.
  */
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { keystaticChecks } from './keystatic.mjs';
 import { scriptScopeChecks } from './script-scope.mjs';
 
@@ -106,6 +106,18 @@ const PAGES = {
   blog: 'blog',
   projects: 'projects',
 };
+
+// F31: run from the wrong directory, the first `walk` throws `ENOENT` and the process
+// exits 1 with no verdict line at all — the same exit code a failed assertion gives, so a
+// control run from `apps/web` reads as "the control bit" when in fact the harness never
+// found the artefact. One named FAIL, then stop: nothing below can be measured without
+// `dist/`, and a later exit 1 stays readable.
+const distExists = existsSync(distDir);
+check('the artefact directory exists', distExists, resolve(distDir));
+if (!distExists) {
+  process.exit(1);
+}
+
 const builtPages = walk(distDir, (name) => name === 'index.html' || name === '404.html').map(
   (path) => relative(distDir, path),
 );
