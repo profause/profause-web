@@ -215,6 +215,22 @@ describe('buildSearchIndex', () => {
     expect(titles(searchIndex(japanese, '語の'))).toEqual(['日本語']);
   });
 
+  it('scores a repeated word once, so repetition cannot reorder results (F27)', () => {
+    // The score adds a weight per token occurrence, so `astro astro` used to score double:
+    // measured before the dedupe, one document read 13, 26 and 39 for the three queries
+    // below. A reader repeating a word has not asked a different question.
+    const one = buildSearchIndex({
+      posts: [post('note', { title: 'Astro note', description: 'An Astro summary' }, '')],
+      projects: [],
+    });
+
+    const scoreOf = (query: string): number => searchIndex(one, query).results[0]?.score ?? 0;
+
+    expect(scoreOf('astro')).toBe(scoreOf('astro astro'));
+    expect(scoreOf('astro')).toBe(scoreOf('astro ASTRO astro'));
+    expect(scoreOf('astro')).toBeGreaterThan(0);
+  });
+
   it('is byte-identical for the same entries in a different order', () => {
     // The index is served as a static payload: an unstable order would look like a
     // change to every client on every build.

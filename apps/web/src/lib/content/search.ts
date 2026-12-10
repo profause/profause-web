@@ -154,8 +154,17 @@ export function buildSearchIndex({ posts, projects }: SearchSources): SearchInde
 }
 
 
+/**
+ * The query's tokens, folded and deduplicated.
+ *
+ * Deduplicated because the score adds a weight per token: measured before this, one
+ * document scored 13 for `astro`, 26 for `astro astro` and 39 for `astro ASTRO astro`,
+ * so repeating a word in the query amplified a document's own score and could reorder
+ * results. A reader who types the same word twice has not asked a different question
+ * (F27).
+ */
 function tokens(query: string): string[] {
-  return fold(query).split(/[^\p{L}\p{N}+#]+/u).filter((token) => token.length > 0);
+  return [...new Set(fold(query).split(/[^\p{L}\p{N}+#]+/u).filter((token) => token.length > 0))];
 }
 
 /**
