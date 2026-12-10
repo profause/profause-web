@@ -47,6 +47,18 @@ function walk(dir) {
 const isEmpty = (body) => body.trim() === '';
 
 /**
+ * One pass over a page, two alternatives in document order: a `<script>` element, or an
+ * HTML comment that runs to `-->` — or, unterminated, to the end of the document, as in
+ * HTML. Alternating them is what makes comment stripping safe: an applied-first
+ * `<!--[\s\S]*?-->` would truncate a script body from a `<!--` inside it, and a
+ * scripts-first pass would read a quoted tag in prose (F51). `i`, because an uppercase
+ * `<SCRIPT>` is the same element to a browser; quote-aware, because a quoted attribute
+ * value may contain `>`.
+ */
+const SCRIPT_OR_COMMENT =
+  /<script\b((?:[^>"']|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/script>|<!--[\s\S]*?(?:-->|$)/gi;
+
+/**
  * Every check this scope owns, as `{ id, ok, detail }`, in the order the gate prints them.
  * Four ids and no more: `the script scan reads scripts (a pass must not mean zero)`,
  * `no firebase in emitted script`, `no script tag loads from another origin`,
@@ -76,11 +88,12 @@ export function scriptScopeChecks(distDir) {
 
   for (const file of emittedFiles.filter((name) => HTML_FILE.test(name))) {
     const html = readFileSync(file, 'utf8');
-    // `i`, because an uppercase <SCRIPT> is the same element to a browser.
-    // Quote-aware, because a quoted value may contain `>`.
-    for (const [, attrs, body] of html.matchAll(
-      /<script\b((?:[^>"']|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/script>/gi,
-    )) {
+    for (const match of html.matchAll(SCRIPT_OR_COMMENT)) {
+      const [, attrs, body] = match;
+      // A comment is not markup, whatever it quotes: a page that shows a CDN tag in prose
+      // is not loading it. The two alternatives come from one pass so that a `<!--` inside
+      // a real script body stays script source rather than opening a comment.
+      if (attrs === undefined) continue;
       const attributes = parseAttrs(attrs);
       // A script loaded from elsewhere is scanned by nobody here: its body is empty and
       // the file it names need not be in `dist`. It is collected for the two rules below
