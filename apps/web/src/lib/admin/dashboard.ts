@@ -268,10 +268,12 @@ export function mountDashboard(session: Extract<AdminSession, { status: 'admin' 
   }
 
   /**
-   * Cover upload (P4-05). The object path contains the news id, which is how a cover is
-   * associated with its item: `news/covers/{newsId}/{file}`. `NewsItem` has no cover
-   * field in the frozen contract, so the URL is shown to the editor rather than stored on
-   * the document (reported as a contract gap in the Phase 4 report).
+   * Cover upload (P4-05). The object path contains the news id, which is how the stored
+   * object is found again: `news/covers/{newsId}/{file}`. The download URL is then written
+   * to the item as `coverImage` through `recordReview`, so the public site renders the cover
+   * from the Firestore snapshot instead of guessing a bucket path — the association the
+   * contract asks for (`NewsItem.coverImage`, docs/ARCHITECTURE.md §5). Each upload is an
+   * `edit` event in the review history, so a replaced cover is not silently lost.
    */
   function coverUpload(item: NewsItem): HTMLElement {
     const result = element('p', { className: 'text-xs text-slate-600 dark:text-slate-400' });
@@ -290,7 +292,7 @@ export function mountDashboard(session: Extract<AdminSession, { status: 'admin' 
       upload.disabled = true;
       result.replaceChildren(element('span', { text: 'Uploading…' }));
       void uploadCover(getStorageClient(), item.id, file).then(
-        (outcome) => {
+        async (outcome) => {
           upload.disabled = false;
           if (!outcome.ok) {
             showError(outcome.error);
@@ -299,7 +301,9 @@ export function mountDashboard(session: Extract<AdminSession, { status: 'admin' 
           }
           clearError();
           const link = safeLink(outcome.data.downloadUrl, outcome.data.downloadUrl);
-          result.replaceChildren(element('span', { text: 'Cover uploaded: ' }), link);
+          result.replaceChildren(element('span', { text: 'Cover uploaded, saving on the item: ' }), link);
+          // Second step, and the one that matters: the object alone associates nothing.
+          await review(item, 'edit', { coverImage: outcome.data.downloadUrl }, 'Cover image replaced');
         },
         () => {
           upload.disabled = false;
@@ -465,6 +469,9 @@ export function mountDashboard(session: Extract<AdminSession, { status: 'admin' 
       element('div', { className: 'mt-1 text-sm text-slate-600 dark:text-slate-400' }, [
         element('span', { text: `${item.sourceName} · ${item.category} · ${isoDay(item.collectedAt)} · ` }),
         safeLink(item.originalUrl, 'source'),
+        ...(item.coverImage === undefined
+          ? []
+          : [element('span', { text: ' · cover: ' }), safeLink(item.coverImage, 'stored cover')]),
       ]),
       element('p', {
         className: 'mt-1 text-sm text-slate-700 dark:text-slate-300',

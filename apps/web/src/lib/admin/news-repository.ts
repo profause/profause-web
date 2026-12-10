@@ -14,6 +14,7 @@ import {
   type DocumentData,
 } from 'firebase/firestore';
 import {
+  newsItemBaseSchema,
   newsItemSchema,
   newsSourceSchema,
   reviewEventSchema,
@@ -189,6 +190,8 @@ export interface ReviewEdits {
   summary?: string | undefined;
   category?: NewsCategory | undefined;
   slug?: string | undefined;
+  /** Storage download URL or a site-relative path; validated against the contract. */
+  coverImage?: string | undefined;
 }
 
 export interface ReviewRequest {
@@ -270,6 +273,21 @@ export async function recordReview(
   }
   if (edits.slug !== undefined) {
     itemChanges['slug'] = edits.slug;
+  }
+  if (edits.coverImage !== undefined) {
+    // The same narrowing the contract applies (docs/ARCHITECTURE.md §5): a site-relative
+    // path or an http(s) URL. The rules cannot check this, so refusing it here is the only
+    // thing standing between a hostile feed value and a rendered `javascript:` href.
+    // The contract's own field schema, taken from the contract rather than restated:
+    // `coverImageSchema` is not re-exported from the shared barrel (packages/shared is
+    // lead-owned), so it is reached through the base object it is a field of.
+    const cover = newsItemBaseSchema.shape.coverImage.safeParse(edits.coverImage);
+    if (!cover.success) {
+      return fail(
+        validationError('A cover must be a site-relative path (/…) or an http(s) URL.'),
+      );
+    }
+    itemChanges['coverImage'] = cover.data;
   }
 
   const changes: Record<string, { before: unknown; after: unknown }> = {};
