@@ -113,7 +113,7 @@ export interface NewsSource {
 export interface AdminClaims { admin: true }
 ```
 
-Article frontmatter (blog) and project frontmatter are defined once, in `apps/web/src/content.config.ts`, and documented in `docs/CONTENT.md` by Agent 3:
+Article frontmatter (blog) and project frontmatter are defined once, in `apps/web/src/lib/content/schemas.ts` (pure zod), and wired to the collections by `apps/web/src/content.config.ts`, which stays a loader-only wiring file; they are documented in `docs/CONTENT.md` by Agent 3:
 
 ```yaml
 # blog
@@ -129,6 +129,8 @@ coverImage: string     # optional
 # projects
 title, summary, stack[], repoUrl?, liveUrl?, startDate, endDate?, featured, draft
 ```
+
+Four documented narrowings inside that shape, approved 2026-12-10. They constrain values, never a field's type or presence: `coverImage` is a site-relative path (`/…`, not `//…`) or an absolute `http(s)` URL; `repoUrl` and `liveUrl` are `http(s)` only, like every other URL field in this section; `updatedAt` must not precede `publishedAt`, and `endDate` must not precede `startDate` (equality is allowed); `featured` defaults to `false` and `draft` to `true`, so an entry that omits a flag is unpublished and un-promoted. A date that does not exist on the calendar (`2026-02-30`) is an author error in every form the schema accepts, never a date that silently moves to another day.
 
 Invariants enforced in schemas and rules:
 
@@ -182,6 +184,10 @@ npm workspaces (`apps/*`, `packages/*`) with one lockfile at the root. `packages
 ### ADR-004 — Administrator authorization
 **Status:** accepted.
 One Firebase Auth project; administrators hold the custom claim `admin: true`, set by a documented script/console step (never by a client). Security rules and Functions check the claim. Optional allow-list of admin emails in Functions env is for bootstrapping only.
+
+**Sign-in method (owner decision, 2026-12-10): Google.** The admin signs in with a Google account through the Firebase Auth Google provider; there is no email/password path, so there is no password reset, no password policy and no credential-stuffing surface to own. The provider must be enabled on project `profause-web` and `profause.online` added to the authorized domains — a console step, since the CLI on this host cannot manage identity providers. Being able to sign in with Google grants nothing: authorization is still the `admin` claim, and P4-01 must show a signed-in non-admin getting "not authorized" and no data.
+
+**Administrators (owner decision, 2026-12-10): `profause@gmail.com`, one account.** The claim is set on that UID by the documented script or console step; the address is listed here as the decision record but belongs in env/config at runtime, never hardcoded into application source, a rule or a client bundle. Two consequences the lane must handle rather than assume away: the owner's own account is also the one the Firebase CLI is authenticated as on this host, so a local script that borrows CLI credentials can set the claim without proving the admin-only path works — prove it in the emulator with a minted token instead; and a single administrator means a lost Google account is a locked dashboard, so the bootstrap allow-list in Functions env exists precisely for recovery and must be documented in the deploy notes.
 
 ### ADR-005 — URL convention: clean URLs, no trailing slash
 **Status:** accepted (2026-12-10), amended (2026-12-10, after audit) — emit `route/index.html`, not `route.html`.
