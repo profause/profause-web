@@ -93,7 +93,8 @@ through Keystatic in local mode (`npm run dev` → `/keystatic`).
 ## Firebase
 
 `.firebaserc.example` holds the development project placeholder. Copy it to `.firebaserc` and set
-your own project id; `.firebaserc` and every service-account file stay untracked.
+your own project id; `.gitignore` keeps `.firebaserc`, `*-adminsdk-*.json` and any
+`*service-account*.json` / `*serviceaccount*.json` out of the repository.
 
 ```bash
 firebase emulators:start --only firestore --project profause-web-dev

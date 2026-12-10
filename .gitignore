@@ -12,3 +12,8 @@ coverage/
 .DS_Store
 .firebase/
 *-debug.log*
+.firebaserc
+*-adminsdk-*.json
+*serviceaccount*.json
+*service-account*.json
+*ServiceAccount*.json
