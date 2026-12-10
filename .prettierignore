@@ -1,6 +1,10 @@
 node_modules/
 dist/
-lib/
+# Build output, path-anchored. A bare `lib/` matched `apps/web/src/lib/**` as well as this
+# one, which left the whole content library outside `format:check`: its files were never
+# formatted and no long line there was ever reported (F58). `apps/functions` compiles to
+# `lib/`; `packages/shared` emits `dist/`, and `apps/web` emits `dist/` too.
+apps/functions/lib/
 .astro/
 .cache/
 coverage/
