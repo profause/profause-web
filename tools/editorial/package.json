@@ -1,0 +1,27 @@
+{
+  "name": "@profause-web/editorial",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Local editorial CLI for Firestore news and review records (ADR-006). Never deployed, never uploaded by firebase deploy.",
+  "bin": {
+    "editorial": "./dist/cli.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "preeditorial": "npm run build -w @profause-web/shared && npm run build",
+    "editorial": "node dist/cli.js",
+    "check": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:emulator": "vitest run --config vitest.emulator.config.ts"
+  },
+  "dependencies": {
+    "@profause-web/shared": "0.1.0",
+    "firebase-admin": "14.6.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "typescript": "6.0.3",
+    "vitest": "5.1.2"
+  }
+}
