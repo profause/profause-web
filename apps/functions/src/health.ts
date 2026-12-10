@@ -17,7 +17,7 @@ export interface HealthResponse {
 
 /**
  * Phase 1 smoke function: proves the Functions toolchain (bundle, deploy target,
- * emulator) works end to end. It exposes no data and needs no authentication.
+ * emulator) works end to end. It exposes no data and needs no credential.
  */
 export function handleHealth(request: HealthRequest, response: HealthResponse): void {
   if (request.method !== 'GET') {

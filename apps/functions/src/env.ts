@@ -5,14 +5,13 @@ import { z } from 'zod';
  * Secrets are declared here and supplied as Firebase Secret Manager params;
  * nothing in this file may be imported by apps/web.
  *
- * Phase 1 needs no Function secret yet: the first one (`FUNCTIONS_*`) arrives
- * with the news pipeline in Phase 5. The fail-fast path below is shared, so a
- * future required key fails the same way.
+ * The schema is deliberately empty right now: Phase 1 needed no Function secret, ADR-006
+ * deleted the bootstrap allow-list (`FUNCTIONS_ADMIN_EMAILS`) along with the Phase 4 feature
+ * it served, and the first real key arrives with news ingestion in Phase 5. The fail-fast path below is
+ * shared and tested, so a future required key fails the same way instead of being read with
+ * `process.env.X ?? ''`.
  */
-export const functionsEnvSchema = z.object({
-  /** ADR-004 bootstrap allow-list of admin emails, comma separated. Optional. */
-  FUNCTIONS_ADMIN_EMAILS: z.string().trim().optional(),
-});
+export const functionsEnvSchema = z.object({});
 
 export type FunctionsEnv = z.infer<typeof functionsEnvSchema>;
 
@@ -55,12 +54,4 @@ let cached: FunctionsEnv | undefined;
 export function getFunctionsEnv(): FunctionsEnv {
   cached ??= parseFunctionsEnv(process.env);
   return cached;
-}
-
-/** Bootstrap allow-list from FUNCTIONS_ADMIN_EMAILS, normalised. */
-export function adminEmailAllowList(env: FunctionsEnv): string[] {
-  return (env.FUNCTIONS_ADMIN_EMAILS ?? '')
-    .split(',')
-    .map((email) => email.trim().toLowerCase())
-    .filter((email) => email.length > 0);
 }

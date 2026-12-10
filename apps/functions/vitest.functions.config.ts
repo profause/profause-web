@@ -1,9 +1,16 @@
 import { defineConfig } from 'vitest/config';
 
 /**
- * The Functions-emulator suite: the deployed callable, called over HTTP with tokens minted
- * against the Auth emulator. Needs both emulators, which is why it has its own config —
- * `vitest.emulator.config.ts` (auth only) must not pick these files up.
+ * The Functions-emulator suite: the built bundle, served by the Functions emulator and
+ * called over HTTP. Needs the emulator built first — the emulator loads `lib/` at start-up,
+ * so the build must happen before `emulators:exec`, not inside it (F17 in docs/BACKLOG.md):
+ *
+ *   npm -w apps/functions run build
+ *   firebase emulators:exec --only functions --project demo-profause-web \
+ *     'npm -w apps/functions run test:functions'
+ *
+ * `npm test` must not pick these files up: it has no emulator, and a suite that skips
+ * silently when there is none proves nothing.
  */
 export default defineConfig({
   test: {

@@ -2,7 +2,7 @@
   "name": "@profause-web/functions",
   "version": "0.1.0",
   "private": true,
-  "description": "Cloud Functions: auth, news ingestion, storage (bundled with esbuild, ADR-003).",
+  "description": "Cloud Functions: news ingestion and storage (bundled with esbuild, ADR-003). No authentication (ADR-006).",
   "main": "lib/index.js",
   "engines": {
     "node": "22"
@@ -12,8 +12,7 @@
     "check": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "serve": "npm run build && firebase emulators:start --only functions",
-    "test:auth": "npm run build && vitest run --config vitest.emulator.config.ts",
-    "test:functions": "npm run build && vitest run --config vitest.functions.config.ts",
+    "test:functions": "vitest run --config vitest.functions.config.ts",
     "test:rules": "vitest run --config vitest.rules.config.ts"
   },
   "dependencies": {
