@@ -1,23 +1,36 @@
 ---
 import '../styles/global.css';
+import { themeInitScript } from '../lib/theme';
+import { SITE } from '../lib/site';
 
 interface Props {
-  title: string;
+  /** Page title without the site name. Omit on the home page. */
+  title?: string;
+  /** Page description; defaults to the site description. */
   description?: string;
 }
 
-const { title, description } = Astro.props;
+const { title, description = SITE.description } = Astro.props;
+const pageTitle = title === undefined ? SITE.title : `${title} — ${SITE.name}`;
+const colorSchemeScript = themeInitScript();
 ---
 
 <!doctype html>
-<html lang="en">
+<html lang={SITE.lang}>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>{title}</title>
-    {description && <meta name="description" content={description} />}
+    <!--
+      P2-01: the scheme has to be known before the first paint, so the meta and the
+      script that applies the stored choice come first — ahead of the stylesheet
+      Astro injects. The script is a constant from src/lib/theme.ts, never content.
+    -->
+    <meta name="color-scheme" content="light dark" />
+    <script is:inline set:html={colorSchemeScript} />
+    <title>{pageTitle}</title>
+    <meta name="description" content={description} />
   </head>
-  <body class="bg-white font-sans text-slate-900 antialiased dark:bg-slate-950 dark:text-slate-100">
+  <body>
     <slot />
   </body>
 </html>

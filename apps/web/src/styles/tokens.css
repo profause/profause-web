@@ -1,0 +1,102 @@
+/*
+ * Design tokens (P2-01).
+ *
+ * Two layers:
+ *   1. `--palette-*`  raw colors, light value first, dark value second.
+ *   2. `--app-*`      semantic tokens, every one a `light-dark()` pair.
+ *
+ * `light-dark()` resolves against the computed `color-scheme` of the element, so
+ * the whole site adapts from one place and no component needs a `dark:` variant.
+ * The manual override works by writing `<meta name="color-scheme">` (the only
+ * thing JS touches) and mapping that meta back onto the `color-scheme` property
+ * at the bottom of this file — CSS `color-scheme` beats the meta as a
+ * presentational hint, so without that mapping a meta-only toggle is a no-op.
+ *
+ * `src/lib/tokens.contrast.test.ts` parses this file and asserts WCAG contrast
+ * for every pair below, in both schemes. Changing a value here is checked.
+ */
+:root {
+  /* Raw light palette. */
+  --palette-white: #ffffff;
+  --palette-canvas-light: #ffffff;
+  --palette-surface-light: #f4f6f9;
+  --palette-surface-sunken-light: #eef1f6;
+  --palette-ink-light: #0f172a;
+  --palette-ink-muted-light: #475569;
+  --palette-border-light: #d3dae4;
+  --palette-border-strong-light: #7c8aa0;
+  --palette-accent-light: #1d4ed8;
+  --palette-accent-hover-light: #1e3a8a;
+  --palette-accent-contrast-light: #ffffff;
+  --palette-accent-subtle-light: #e8efff;
+  --palette-focus-light: #1d4ed8;
+
+  /* Raw dark palette. */
+  --palette-canvas-dark: #0b1120;
+  --palette-surface-dark: #131c2e;
+  --palette-surface-sunken-dark: #0e1626;
+  --palette-ink-dark: #e9eef7;
+  --palette-ink-muted-dark: #a7b4c8;
+  --palette-border-dark: #2b3648;
+  --palette-border-strong-dark: #7a89a1;
+  --palette-accent-dark: #9dc0ff;
+  --palette-accent-hover-dark: #cfdcff;
+  --palette-accent-contrast-dark: #07101f;
+  --palette-accent-subtle-dark: #16233b;
+  --palette-focus-dark: #9dc0ff;
+
+  /* Semantic tokens. */
+  --app-canvas: light-dark(var(--palette-canvas-light), var(--palette-canvas-dark));
+  --app-surface: light-dark(var(--palette-surface-light), var(--palette-surface-dark));
+  --app-surface-sunken: light-dark(
+    var(--palette-surface-sunken-light),
+    var(--palette-surface-sunken-dark)
+  );
+  --app-ink: light-dark(var(--palette-ink-light), var(--palette-ink-dark));
+  --app-ink-muted: light-dark(var(--palette-ink-muted-light), var(--palette-ink-muted-dark));
+  --app-border: light-dark(var(--palette-border-light), var(--palette-border-dark));
+  --app-border-strong: light-dark(
+    var(--palette-border-strong-light),
+    var(--palette-border-strong-dark)
+  );
+  --app-accent: light-dark(var(--palette-accent-light), var(--palette-accent-dark));
+  --app-accent-hover: light-dark(
+    var(--palette-accent-hover-light),
+    var(--palette-accent-hover-dark)
+  );
+  --app-accent-contrast: light-dark(
+    var(--palette-accent-contrast-light),
+    var(--palette-accent-contrast-dark)
+  );
+  --app-accent-subtle: light-dark(
+    var(--palette-accent-subtle-light),
+    var(--palette-accent-subtle-dark)
+  );
+  --app-focus: light-dark(var(--palette-focus-light), var(--palette-focus-dark));
+
+  /* Non-color tokens. */
+  --app-radius-sm: 0.25rem;
+  --app-radius: 0.5rem;
+  --app-radius-lg: 0.75rem;
+  --app-shadow:
+    0 1px 2px light-dark(rgb(15 23 42 / 6%), rgb(0 0 0 / 40%)),
+    0 8px 24px light-dark(rgb(15 23 42 / 8%), rgb(0 0 0 / 32%));
+  --app-measure: 68ch;
+  --app-shell-width: 72rem;
+
+  /* Mandatory baseline: follow the system preference when nothing overrides it. */
+  color-scheme: light dark;
+}
+
+/*
+ * Map the user's explicit choice (carried by the meta the inline head script
+ * writes) onto the CSS property. Unlayered on purpose: it must beat anything a
+ * layer sets. Browsers without `:has()` keep following the system preference.
+ */
+:root:has(> head > meta[name='color-scheme'][content='light']) {
+  color-scheme: light;
+}
+
+:root:has(> head > meta[name='color-scheme'][content='dark']) {
+  color-scheme: dark;
+}
