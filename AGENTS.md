@@ -32,6 +32,7 @@ Read this file, `docs/ARCHITECTURE.md` and `docs/BACKLOG.md` before touching cod
   `git worktree add <workspace>/WORKTREES/profause-web.<slug> -b <branch>`.
 - Agents report the branch and worktree path. Only the lead merges to `main`.
 - Commit trailers: `Co-authored-by: <agent display name> <<agent pubkey>@<relay host>>`.
+- Run the root `npm run verify`, never a workspace script alone: `check` and `test` resolve `@profause-web/shared` through its built `dist/`, so `npm -w apps/web run check` can be green against a stale contract. After editing `packages/shared`, `npm run build:shared` first.
 - Never force-push a branch that the lead has reviewed; add commits instead.
 
 ## Reporting
