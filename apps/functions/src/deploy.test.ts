@@ -33,8 +33,26 @@ const RUNTIME_DEPENDENCY = 'firebase-functions';
  */
 const RUNTIME_PROVIDED = ['firebase-admin'];
 
-/** A registry version range: `1.2.3`, `^1.2.3`, `~1.2.3`, `>=1.2.3 <2`. */
+/**
+ * A pinned registry version: `1.2.3`, `^1.2.3`, `~1.2.3`, and a prerelease or build
+ * suffix such as `1.2.3-beta.1` or `1.2.3+build.5`.
+ *
+ * Rejected by design: any range that is not a single pinned version (`>=`, `||`,
+ * partials like `1.2` or `1.x`), any dist-tag (`latest`), and every off-registry
+ * specifier (`*`, `workspace:`, `file:`, `link:`, `git+`, `npm:` alias). Exact pins
+ * are the policy in this repository, so a floating range fails on purpose — the
+ * rule is not "is this valid npm syntax".
+ */
 const REGISTRY_RANGE = /^[\^~]?\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/;
+
+/**
+ * The failure text for a dependency that is not a pinned registry version. Shared
+ * with the test that pins the policy, so widening `REGISTRY_RANGE` has to argue
+ * with this wording instead of just turning a suite green.
+ */
+function pinningMessage(field: string, name: string, range: string): string {
+  return `${field}.${name} must be an exact version or a ^/~ range (the deploy installs outside the workspace): ${range}`;
+}
 
 const runtimeDeps = manifest.dependencies ?? {};
 const optionalDeps = manifest.optionalDependencies ?? {};
@@ -61,10 +79,34 @@ describe('Functions deploy contract', () => {
     expect(Object.keys(runtimeDeps)).toEqual([RUNTIME_DEPENDENCY]);
   });
 
-  it('resolves every runtime dependency from the npm registry', () => {
-    for (const [name, range] of Object.entries({ ...runtimeDeps, ...optionalDeps })) {
-      expect(range, `${name} must be a registry version range`).toMatch(REGISTRY_RANGE);
+  it('resolves every declared dependency from the npm registry', () => {
+    // A `file:`, `link:`, `workspace:` or `git+` specifier is unreachable in every
+    // dependency field, because Cloud Build installs this directory as a standalone
+    // tree outside the workspace. The name-based workspace check below stays as a
+    // second, narrower rule.
+    const fields = {
+      dependencies: runtimeDeps,
+      devDependencies: devDeps,
+      optionalDependencies: optionalDeps,
+      peerDependencies: manifest.peerDependencies ?? {},
+    };
+
+    for (const [field, deps] of Object.entries(fields)) {
+      for (const [name, range] of Object.entries(deps)) {
+        expect(range, pinningMessage(field, name, range)).toMatch(REGISTRY_RANGE);
+      }
     }
+  });
+
+  it('rejects a floating range with a message that states the pinning policy', () => {
+    // Pins the policy, not the syntax: `>=1.2.3 <2` resolves from the registry but is
+    // not a pin, so widening REGISTRY_RANGE to allow it has to remove this test too.
+    const range = '>=1.2.3 <2';
+
+    expect(range).not.toMatch(REGISTRY_RANGE);
+    expect(pinningMessage('devDependencies', 'vendor-thing', range)).toBe(
+      'devDependencies.vendor-thing must be an exact version or a ^/~ range (the deploy installs outside the workspace): >=1.2.3 <2',
+    );
   });
 
   it('declares no workspace package as a runtime dependency', () => {
@@ -106,6 +148,17 @@ describe('Functions deploy contract', () => {
     const unexpected = esbuildExternals().filter((name) => !allowed.has(name));
 
     expect(unexpected).toEqual([]);
+  });
+
+  it('externalises every package the runtime provides', () => {
+    // The other direction: a missing external is bundled instead of resolved, so the
+    // bundle silently absorbs a package the deploy host is meant to supply.
+    const externals = esbuildExternals();
+    const missing = [...Object.keys(runtimeDeps), ...RUNTIME_PROVIDED].filter(
+      (name) => !externals.includes(name),
+    );
+
+    expect(missing).toEqual([]);
   });
 
   it('points main at the esbuild bundle and pins the runtime Node version', () => {
