@@ -74,6 +74,16 @@ firestore.rules      deny-by-default placeholder until P4-04
 storage.rules        deny-by-default placeholder until P4-05
 ```
 
+## Why `apps/functions` lists no workspace package
+
+Cloud Build uploads `apps/functions` and installs its dependency tree outside the workspace, and
+`npm install --omit=dev` still resolves `devDependencies` to build that tree. A private workspace
+package such as `@profause-web/shared: "*"` therefore 404s against the registry even as a dev
+dependency, which fails the deploy. The Functions bundle is self-contained instead: esbuild inlines
+`zod` and the shared contracts, `firebase-functions` is the only runtime dependency, and
+`apps/functions/src/deploy.test.ts` pins both rules. npm still links every workspace into the root
+`node_modules`, so `npm run check` and `npm test` resolve `@profause-web/shared` normally.
+
 ## How to add an article
 
 _Placeholder — filled in by lane L3 in Phase 3 (P3-07, `docs/CONTENT.md`)._ Articles will live as
@@ -87,6 +97,14 @@ your own project id; `.firebaserc` and every service-account file stay untracked
 
 ```bash
 firebase emulators:start --only firestore --project profause-web-dev
+npm -w apps/web run build                    # hosting serves apps/web/dist
+firebase emulators:start --only hosting --project profause-web-dev
 ```
+
+The hosting emulator listens on **5050**, not Firebase's default 5000: macOS hands 5000 to the
+AirPlay Receiver (`ControlCenter`), so the default port fails with `port taken`. Hosting serves
+clean URLs without a trailing slash (`cleanUrls`, `trailingSlash: false` in `firebase.json`), and
+Astro is configured to match (`trailingSlash: 'never'`, `build.format: 'file'`), so an internal
+link such as `/blog/post` is answered with 200 instead of a 301.
 
 Deployment, secrets and rollback are documented in `docs/DEPLOYMENT.md` (Phase 6).
