@@ -9,7 +9,7 @@ export default [
     ignores: [
       '**/node_modules/**',
       '**/dist/**',
-      '**/lib/**',
+      'apps/functions/lib/**',
       '**/.astro/**',
       '**/.cache/**',
       '**/coverage/**',
