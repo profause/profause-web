@@ -498,6 +498,61 @@ let firstHref = null;
     `a stray .search__option measures display: ${stray.display}, padding: ${stray.padding}`,
   );
 
+  // F56: the probe above reaches one class of seven, so seven unbounded rules would leave it
+  // green. The row below reads the emitted selectors themselves, from CSSOM — not from the
+  // `<style>` text, which serialises `[aria-selected=true]` without quotes where the CSSOM
+  // carries `[aria-selected="true"]`, so a text pattern written for one spelling matches
+  // nothing on the other. Grouping rules are recursed into: `@media`/`@supports`/`@layer`
+  // carry no `selectorText`, and `global.css` already has two per-scheme blocks — skipping
+  // them drops the count the first time a colour moves inside one.
+  const islandSelectors = await page.evaluate(() => {
+    // The seven classes the island and only the island uses; `.search__list` is the scope
+    // ancestor, not one of them.
+    const ISLAND_ONLY = [
+      'search__option',
+      'search__kind',
+      'search__title',
+      'search__summary',
+      'search__terms',
+      'search__term',
+      'search__terms-label',
+    ];
+    // Anchored at the start of each comma-split selector: `includes('.search__list')` also
+    // accepts `.search__option .search__list`, and `includes('data-astro-cid')` alone accepts
+    // a scoped-but-unbounded rule, which is the F41 shape that never matches a script node.
+    const BOUNDED = /^\.search__list\[data-astro-cid-[a-z0-9]+\]/i;
+    const NAMED = new RegExp(`(^|[^\\w-])\\.(?:${ISLAND_ONLY.join('|')})(?![\\w-])`);
+
+    const rules = [];
+    const walk = (list) => {
+      for (const rule of list) {
+        if (typeof rule.selectorText === 'string') {
+          rules.push(rule.selectorText);
+        } else if (rule.cssRules !== undefined) {
+          walk(rule.cssRules);
+        }
+      }
+    };
+    for (const sheet of document.styleSheets) {
+      try {
+        if (sheet.cssRules !== null) walk(sheet.cssRules);
+      } catch {
+        // A cross-origin sheet is not this page's CSS; the built page has none.
+      }
+    }
+    const selectors = rules.flatMap((text) => text.split(',').map((part) => part.trim()));
+    const named = selectors.filter((selector) => NAMED.test(selector));
+    const unbounded = named.filter((selector) => !BOUNDED.test(selector));
+    return { total: selectors.length, named, unbounded };
+  });
+  check(
+    'every selector naming an island class is bounded to the list (8 named, 8 bounded)',
+    // Both halves: the count catches a deleted rule — "every named rule is bounded" stays
+    // green at `7 named, unbounded: 0` when the `.search__terms` block goes away.
+    islandSelectors.named.length === 8 && islandSelectors.unbounded.length === 0,
+    `${islandSelectors.named.length} named, unbounded: ${islandSelectors.unbounded.length} · ${islandSelectors.named.map((selector) => (islandSelectors.unbounded.includes(selector) ? `UNBOUNDED ${selector}` : selector)).join(' | ')}`,
+  );
+
   if (typeof firstHref === 'string') {
     await Promise.all([
       // Caught, not awaited on its own: a served URL that differs from the option's
