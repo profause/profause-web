@@ -33,13 +33,15 @@ News is collected automatically and published by hand, and the two paths are sep
 way down:
 
 - Ingestion writes `pending_review`. Nothing in that code path can set another status.
-- A review action is a `ReviewEvent` — append-only, actor and timestamp recorded, never
-  edited or deleted. A hand edit in the Console writes no event at all, which is the first
+- A review action is a `ReviewEvent` — append-only, recording the action, the operator and a
+  timestamp, never edited or deleted. The operator is only what the writing process declared,
+  not a checked identity: the actor fields are plain strings and the site has no sign-in to
+  check them against. A hand edit in the Console writes no event at all, which is the first
   reason it is the documented fallback rather than the normal path.
 - Security rules deny every client write, so a review action arrives out of band with Admin SDK
   credentials — from the owner's machine or the Firebase Console — and never from the site.
 - Publishing requires a slug, so an editorial publish produces no URL without one; a Console
-  write is the one path that can skip that check, and the second reason it is the fallback.
+  write skips that check, and that is the second reason it is the fallback.
 
 The rule I keep coming back to is that no code path may set `published` on its own. A
 scheduled function that quietly promoted items would make the review queue decorative.
