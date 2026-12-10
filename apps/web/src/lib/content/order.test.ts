@@ -19,6 +19,12 @@ describe('compareText', () => {
   it('is a total order, so sort results are stable', () => {
     const terms = ['typescript', 'Astro', 'astro', 'content-pipeline', 'C#'];
 
-    expect([...terms].sort(compareText)).toEqual(['Astro', 'C#', 'astro', 'content-pipeline', 'typescript']);
+    expect([...terms].sort(compareText)).toEqual([
+      'Astro',
+      'C#',
+      'astro',
+      'content-pipeline',
+      'typescript',
+    ]);
   });
 });

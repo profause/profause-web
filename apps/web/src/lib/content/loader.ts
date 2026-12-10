@@ -59,7 +59,10 @@ function auditFile(root: string, base: string, file: string): string[] {
  * normalised; `readdirSync` is the only place the platform one appears.
  */
 function entryId(file: string): string {
-  return file.split('\\').join('/').replace(/\.mdx?$/, '');
+  return file
+    .split('\\')
+    .join('/')
+    .replace(/\.mdx?$/, '');
 }
 
 /**
@@ -95,7 +98,9 @@ export function slugMismatchProblems(
   const expectedIds = new Set(expected.map((entry) => entry.id));
   const unexplained = storedIds.filter((id) => !expectedIds.has(id));
   const movedTo =
-    unexplained.length > 0 ? ` (stored instead as ${unexplained.map((id) => `"${id}"`).join(', ')})` : '';
+    unexplained.length > 0
+      ? ` (stored instead as ${unexplained.map((id) => `"${id}"`).join(', ')})`
+      : '';
 
   return missing.map(
     (entry) =>
@@ -103,7 +108,13 @@ export function slugMismatchProblems(
   );
 }
 
-export function auditedMarkdownLoader({ pattern, base }: { pattern: string[]; base: string }): Loader {
+export function auditedMarkdownLoader({
+  pattern,
+  base,
+}: {
+  pattern: string[];
+  base: string;
+}): Loader {
   const inner = glob({ pattern, base });
 
   return {

@@ -85,22 +85,26 @@ export function relatedPosts<T extends BlogEntryLike>(
 
   const tags = new Set(entry.data.tags);
 
-  return entries
-    .filter((candidate) => candidate.id !== entry.id && !candidate.data.draft)
-    .map((candidate) => {
-      const sharedTags = candidate.data.tags.filter((tag) => tags.has(tag)).length;
-      const score = sharedTags * 3 + (candidate.data.category === entry.data.category ? 1 : 0);
+  return (
+    entries
+      .filter((candidate) => candidate.id !== entry.id && !candidate.data.draft)
+      .map((candidate) => {
+        const sharedTags = candidate.data.tags.filter((tag) => tags.has(tag)).length;
+        const score = sharedTags * 3 + (candidate.data.category === entry.data.category ? 1 : 0);
 
-      return { candidate, score };
-    })
-    .filter(({ score }) => score > 0)
-    // `compareByPublishedAtDesc` already breaks its own tie by `id`, so a second
-    // comparison here could never run.
-    .sort((a, b) =>
-      a.score === b.score ? compareByPublishedAtDesc(a.candidate, b.candidate) : b.score - a.score,
-    )
-    .slice(0, limit)
-    .map(({ candidate }) => candidate);
+        return { candidate, score };
+      })
+      .filter(({ score }) => score > 0)
+      // `compareByPublishedAtDesc` already breaks its own tie by `id`, so a second
+      // comparison here could never run.
+      .sort((a, b) =>
+        a.score === b.score
+          ? compareByPublishedAtDesc(a.candidate, b.candidate)
+          : b.score - a.score,
+      )
+      .slice(0, limit)
+      .map(({ candidate }) => candidate)
+  );
 }
 
 /** Previous/next article by publication order, for the article footer. */

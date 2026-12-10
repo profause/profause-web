@@ -22,9 +22,11 @@
  *   behaviour on both sides, not a fold bug.
  */
 export function fold(text: string): string {
-  return text
-    .normalize('NFKD')
-    // Drop the combining marks NFKD split off, so `déjà` becomes `deja`.
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase();
+  return (
+    text
+      .normalize('NFKD')
+      // Drop the combining marks NFKD split off, so `déjà` becomes `deja`.
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+  );
 }

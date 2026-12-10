@@ -110,7 +110,12 @@ export function splitFencedCode(body: string): { prose: string; code: string } {
 
     // The three clauses, in the order they can fail: same character, at least as long,
     // and nothing after the fence on the line.
-    if (run !== undefined && run.charAt(0) === open.char && run.length >= open.length && rest.trim() === '') {
+    if (
+      run !== undefined &&
+      run.charAt(0) === open.char &&
+      run.length >= open.length &&
+      rest.trim() === ''
+    ) {
       open = undefined;
     }
   }
@@ -119,7 +124,10 @@ export function splitFencedCode(body: string): { prose: string; code: string } {
 }
 
 function countWords(text: string): number {
-  const words = text.trim().split(/\s+/).filter((word) => word.length > 0);
+  const words = text
+    .trim()
+    .split(/\s+/)
+    .filter((word) => word.length > 0);
 
   return words.length;
 }

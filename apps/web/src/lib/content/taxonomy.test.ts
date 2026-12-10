@@ -63,7 +63,9 @@ describe('termSlug', () => {
     // tag page with the same label, splitting the entries between them — while the ASCII
     // branch merges the same difference through `[^a-z0-9]+`. Measured before the fix:
     // `日本語` → term-77710a, `日本語 ` → term-d684a1, ` 日本語` → term-66dc3d.
-    const variants = ['日本語', '日本語 ', ' 日本語', '日本語\t', '  日本語  '].map((term) => termSlug(term));
+    const variants = ['日本語', '日本語 ', ' 日本語', '日本語\t', '  日本語  '].map((term) =>
+      termSlug(term),
+    );
 
     expect(new Set(variants).size, variants.join(' ')).toBe(1);
     expect(variants[0]).toBe(termSlug('日本語'));
@@ -180,7 +182,9 @@ describe('postsWithTag and postsInCategory', () => {
 describe('term pages', () => {
   it('builds every href through one builder, so a route and its links cannot drift', () => {
     expect(taxonomyHref('tags', 'astro')).toBe('/blog/tags/astro');
-    expect(taxonomyHref('categories', 'content-pipeline')).toBe('/blog/categories/content-pipeline');
+    expect(taxonomyHref('categories', 'content-pipeline')).toBe(
+      '/blog/categories/content-pipeline',
+    );
     // No trailing slash, per ADR-005.
     expect(blogTags([post('a', { tags: ['AI & ML'] })])[0]?.href).toBe('/blog/tags/ai-ml');
   });

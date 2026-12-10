@@ -137,7 +137,8 @@ describe('reading time', () => {
     expect(readingTimeMinutes(indented)).toBe(5);
   });
 
-  it('adds code time to prose time instead of replacing it', () => {    // 1000 prose words (4.5 min) plus a 1000-word listing (1.4 min) rounds to 6.
+  it('adds code time to prose time instead of replacing it', () => {
+    // 1000 prose words (4.5 min) plus a 1000-word listing (1.4 min) rounds to 6.
     const body = words(1000) + '\n\n```ts\n' + words(1000) + '\n```\n';
 
     expect(readingTimeMinutes(body)).toBe(6);
@@ -156,7 +157,7 @@ describe('reading time', () => {
     expect(readingTime({ body: words(1100) })).toEqual({ minutes: 5, label: '5 min read' });
   });
 
-  it('counts a CRLF body\'s fences as fences (F22)', () => {
+  it("counts a CRLF body's fences as fences (F22)", () => {
     // A file written with CRLF line endings left a trailing `\r` on every line, which
     // `OPENS_FENCE` cannot match, so the body had no fences at all: measured, the same
     // 1000-word listing read 5 min with `\r\n` and 2 min with `\n`. Nothing normalises
@@ -213,14 +214,19 @@ describe('reading time', () => {
       const source = readFileSync(join(contentRoot, file), 'utf8');
       const body = source.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '');
       const prose = proseWords(body);
-      const code = splitFencedCode(body).code.trim().split(/\s+/).filter((word) => word.length > 0).length;
+      const code = splitFencedCode(body)
+        .code.trim()
+        .split(/\s+/)
+        .filter((word) => word.length > 0).length;
       const seconds = (prose / WORDS_PER_MINUTE) * 60 + (code / CODE_WORDS_PER_MINUTE) * 60;
 
       expect(
         readingTimeMinutes(body),
         `shipped badge: ${file.replace(/\.mdx$/, '')} — ${prose} prose + ${code} code = ${(
           seconds / 60
-        ).toFixed(2)} min at ${WORDS_PER_MINUTE}/${CODE_WORDS_PER_MINUTE} wpm, expected ${minutes}. Editing this article updates this number; it is not a sign the fence rule broke.`,
+        ).toFixed(
+          2,
+        )} min at ${WORDS_PER_MINUTE}/${CODE_WORDS_PER_MINUTE} wpm, expected ${minutes}. Editing this article updates this number; it is not a sign the fence rule broke.`,
       ).toBe(minutes);
     }
   });
@@ -261,7 +267,9 @@ describe('reading time', () => {
       // to true, so an entry without the key is a draft.
       const draft = frontmatter.draft !== false;
 
-      expect(plausible(minutes, { draft }), `${file} → ${minutes} min (draft: ${draft})`).toBe(true);
+      expect(plausible(minutes, { draft }), `${file} → ${minutes} min (draft: ${draft})`).toBe(
+        true,
+      );
     }
   });
 });

@@ -163,7 +163,8 @@ export function isZoneLessDateTime(text: string): boolean {
 
 export function parseIsoDate(text: string): Date | undefined {
   const parts = splitIsoDate(text);
-  if (parts === undefined || !calendarDayExists(parts.year, parts.month, parts.day)) return undefined;
+  if (parts === undefined || !calendarDayExists(parts.year, parts.month, parts.day))
+    return undefined;
 
   // D4: `2026-11-18T10:00:00` names no zone, so the file does not say which instant
   // it means — and the parser silently supplies UTC for the unquoted form (its
@@ -192,7 +193,8 @@ export function parseIsoDate(text: string): Date | undefined {
   );
 
   const zone = time?.zone;
-  const instant = zone === undefined || zone === 'Z' ? written : written - zoneOffsetMinutes(zone) * 60_000;
+  const instant =
+    zone === undefined || zone === 'Z' ? written : written - zoneOffsetMinutes(zone) * 60_000;
 
   return new Date(instant);
 }
@@ -200,16 +202,19 @@ export function parseIsoDate(text: string): Date | undefined {
 const DATE_MESSAGE =
   'expected a date such as 2026-11-18, or a timestamp with a timezone such as 2026-11-18T10:30:00Z';
 
-export const contentDateSchema = z.preprocess((value) => {
-  if (value instanceof Date) return value;
-  if (typeof value !== 'string') return value;
+export const contentDateSchema = z.preprocess(
+  (value) => {
+    if (value instanceof Date) return value;
+    if (typeof value !== 'string') return value;
 
-  // Both spellings YAML can hand over, `2026-11-18` and `2026-11-18T10:30:00Z`,
-  // take this path. An impossible unquoted date does not: the YAML parser has
-  // already converted it to a `Date` and lost the written day, which is why
-  // `frontmatter.ts` audits the source text as well.
-  return parseIsoDate(value) ?? value;
-}, z.date({ error: DATE_MESSAGE }));
+    // Both spellings YAML can hand over, `2026-11-18` and `2026-11-18T10:30:00Z`,
+    // take this path. An impossible unquoted date does not: the YAML parser has
+    // already converted it to a `Date` and lost the written day, which is why
+    // `frontmatter.ts` audits the source text as well.
+    return parseIsoDate(value) ?? value;
+  },
+  z.date({ error: DATE_MESSAGE }),
+);
 
 /**
  * http(s) only, for the same reason the shared contracts restrict their URL
