@@ -1,3 +1,4 @@
+import { fold } from './fold';
 import { splitFencedCode } from './reading-time';
 import type { BlogEntryLike, ProjectEntryLike } from './types';
 
@@ -138,17 +139,6 @@ export function buildSearchIndex({ posts, projects }: SearchSources): SearchInde
   return { version: 1, documents };
 }
 
-/**
- * Fold text for matching: compatibility-decomposed, marks dropped, lowercased. The same
- * fold `termSlug` applies, so `déjà vu` and `deja vu` are one query — and `C++` matches
- * `c++` whether or not the author typed the shift.
- */
-function fold(text: string): string {
-  return text
-    .normalize('NFKD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase();
-}
 
 function tokens(query: string): string[] {
   return fold(query).split(/[^\p{L}\p{N}+#]+/u).filter((token) => token.length > 0);

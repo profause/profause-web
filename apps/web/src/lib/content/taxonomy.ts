@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { fold } from './fold';
 import { compareText } from './order';
 import { compareByPublishedAtDesc } from './posts';
 import type { BlogEntryLike } from './types';
@@ -54,18 +55,9 @@ export function taxonomyHref(kind: TaxonomyKind, slug: string): string {
   return `/blog/${kind}/${slug}`;
 }
 
-/** The text a slug is built from: compatibility-decomposed, marks dropped, lowercased. */
-function foldTerm(term: string): string {
-  return term
-    .normalize('NFKD')
-    // Drop the combining marks NFKD split off, so `déjà` becomes `deja`.
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase();
-}
-
 /** A URL-safe segment for a term: lowercase, alphanumerics joined by single dashes. */
 export function termSlug(term: string): string {
-  const folded = foldTerm(term);
+  const folded = fold(term);
   const slug = folded.replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
   if (slug.length > 0) return slug;
 

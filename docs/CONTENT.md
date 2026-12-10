@@ -148,6 +148,24 @@ the same ASCII slug merge into one page (`C#` and `C++` both become `c`), and th
 becomes the label. A term with no ASCII left (`日本語`) gets a stable digest slug (`term-77710a`) rather
 than a shared fallback.
 
+Term slugs and the search box fold text the same way — one function, `apps/web/src/lib/content/fold.ts`
+(NFKD, drop combining marks, lowercase) — so `déjà vu` and `deja vu` reach the same tag page *and* the
+same search result. Sharing it is not tidiness: before, it was two identical copies, and the search
+tests' accented fixtures were all `U+0300`/`U+0301`, so narrowing or widening the mark range would have
+passed every search test while changing what a query matches. `fold.test.ts` now pins six pairs through
+both public APIs (`termSlug` and `searchIndex`), which is the assertion that survives someone pasting a
+second copy in a year.
+
+Two behaviours you could file as bugs, both intended:
+
+- **The dropped mark range is diacritical-only** (`U+0300–U+036F`). Marks outside it — `U+0483`,
+  Devanagari matras, some combining symbols — survive the fold, so a letter with such a mark and the
+  same letter without it remain two terms. Widening the range would rename existing tag URLs, which is
+  a decision, not a tidy-up.
+- **`C#` and `C++` share the slug `c`** (both lose their symbols in the URL step), so they are one tag
+  page, while search keeps `+` and `#` in its tokens, so a `c++` query does not match a `C#` article.
+  The slug is a page identity; the query is a text match, and they are allowed to differ.
+
 ## Images
 
 There is no upload pipeline and no image service: images are files in `apps/web/public/` and are copied
