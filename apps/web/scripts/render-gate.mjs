@@ -11,8 +11,8 @@
  * is the same implementation the Phase 2 report cites, reused here rather than copied,
  * so the expectation cannot drift between two versions of the same check.
  *
- * It also writes a second probe, `draft: true` with a valid body, for the length of one
- * build: the draft assertions are vacuous against a content directory that holds no
+ * It also writes a draft probe per collection — `draft: true`, valid body — for the
+ * length of one build, because the two collections are filtered by different functions: the draft assertions are vacuous against a content directory that holds no
  * drafts (the artifact check says so itself — "no drafts present to test with"), and a
  * check that never met its subject proves nothing.
  *
@@ -49,11 +49,6 @@ const PROBE_ID = 'zz-render-gate-probe';
 const probePath = join(contentDir, 'blog', `${PROBE_ID}.mdx`);
 const probeRelPath = relative(repoRoot, probePath);
 
-/** The draft probe: a real draft, so the draft assertions are never vacuous. */
-const DRAFT_ID = 'zz-render-gate-draft';
-const DRAFT_TITLE = 'Render gate draft probe';
-const draftPath = join(contentDir, 'blog', `${DRAFT_ID}.mdx`);
-const draftRelPath = relative(repoRoot, draftPath);
 /** The broken line, kept as a constant so the report prints exactly what was written. */
 const BROKEN_BODY = '<div></span>';
 const PROBE_SOURCE = `---
@@ -71,9 +66,17 @@ The closing tag below does not match the opening tag on the same line.
 ${BROKEN_BODY}
 `;
 
-/** Valid in every field, `draft: true`, and a body the parser is happy with. */
-const DRAFT_SOURCE = `---
-title: ${DRAFT_TITLE}
+/**
+ * The draft probes: one per collection, because `publishedPosts` and `publishedProjects`
+ * are different functions and a draft in one says nothing about the other. Valid in
+ * every field, `draft: true`, valid body — these test the filter, not the parser.
+ */
+const DRAFT_PROBES = [
+  {
+    collection: 'blog',
+    id: 'zz-render-gate-draft',
+    source: `---
+title: Render gate draft article probe
 description: A draft written and deleted by apps/web/scripts/render-gate.mjs. Never commit it.
 publishedAt: 2026-01-02
 author: render-gate
@@ -82,9 +85,29 @@ category: probe
 draft: true
 ---
 
-This entry is a draft. It must produce no page and no listing entry; if either appears,
-the pages' draft filter has stopped filtering.
-`;
+This article is a draft. It must produce no page and no listing entry; if either
+appears, the pages' draft filter has stopped filtering.
+`,
+  },
+  {
+    collection: 'projects',
+    id: 'zz-render-gate-draft',
+    source: `---
+title: Render gate draft project probe
+summary: A draft written and deleted by apps/web/scripts/render-gate.mjs. Never commit it.
+stack: [probe]
+startDate: 2026-01-02
+draft: true
+---
+
+This project is a draft. It must produce no page and no listing entry; if either
+appears, the pages' draft filter has stopped filtering.
+`,
+  },
+].map((probe) => {
+  const file = join(contentDir, probe.collection, `${probe.id}.mdx`);
+  return { ...probe, path: file, relPath: relative(repoRoot, file) };
+});
 
 let failures = 0;
 function check(name, ok, detail = '') {
@@ -128,7 +151,7 @@ function printLines(output, predicate) {
 
 // The probe must not be adopted from a previous run: if it is there, this run did not
 // write it, and a build failure would then prove nothing about what is on disk.
-for (const leftover of [probeRelPath, draftRelPath]) {
+for (const leftover of [probeRelPath, ...DRAFT_PROBES.map((probe) => probe.relPath)]) {
   if (existsSync(join(repoRoot, leftover))) {
     console.log(`FAIL preflight: ${leftover} already exists`);
     console.log('  A previous run left it behind (or it was committed by mistake).');
@@ -194,20 +217,24 @@ try {
 
 check('probe removed from the content directory', !existsSync(probePath), probeRelPath);
 
-// Positive half. The draft probe exists for exactly this build: without a draft on
+// Positive half. The draft probes exist for exactly this build: without a draft on
 // disk, "no draft entry has a page" and "no draft title appears on the index" pass on
 // an empty set, and a check that never met its subject is the failure this repository
-// keeps paying for. Valid body — this probe tests the filter, not the parser.
-console.log(`\ninjecting ${draftRelPath}`);
-console.log('  frontmatter: valid, draft: true — a page or a listing entry here is a leak');
-console.log('  body:        valid prose');
+// keeps paying for.
+for (const probe of DRAFT_PROBES) {
+  console.log(`\ninjecting ${probe.relPath}`);
+  console.log('  frontmatter: valid, draft: true — a page or a listing entry is a leak');
+  console.log('  body:        valid prose');
+}
 
 try {
-  writeFileSync(draftPath, DRAFT_SOURCE, 'utf8');
-  check('draft probe written to disk', existsSync(draftPath), draftRelPath);
+  for (const probe of DRAFT_PROBES) {
+    writeFileSync(probe.path, probe.source, 'utf8');
+    check(`draft probe written: ${probe.collection}`, existsSync(probe.path), probe.relPath);
+  }
 
   const positive = build();
-  check('build with a draft present', positive.status === 0, `exit ${positive.status}`);
+  check('build with the drafts present', positive.status === 0, `exit ${positive.status}`);
   if (positive.status !== 0) {
     // Print the tail rather than filtered lines: an unexpected failure (bad YAML in a
     // probe, a patched route) has no "ERROR" prefix, and dropping that output is how a
@@ -218,12 +245,14 @@ try {
     }
   }
 
-  check(
-    'draft probe: no HTML was emitted for it',
-    !existsSync(join(distDir, 'blog', DRAFT_ID, 'index.html')),
-  );
+  for (const probe of DRAFT_PROBES) {
+    check(
+      `${probe.collection} draft probe: no HTML was emitted for it`,
+      !existsSync(join(distDir, probe.collection, probe.id, 'index.html')),
+    );
+  }
 
-  // The artifact check runs while the draft is still on disk, so its two draft
+  // The artifact check runs while the drafts are still on disk, so its draft
   // assertions meet a real draft instead of printing "no drafts present to test with".
   const artifacts = run(process.execPath, [buildScript, distDir, contentDir], repoRoot);
   console.log('\nbuilt-output checks (scripts/verify/build.mjs):');
@@ -233,24 +262,34 @@ try {
     }
   }
   check('every non-draft entry has a page, no draft entry has one', artifacts.status === 0);
-  // Per collection: the probe is a blog entry, so the projects line legitimately still
-  // reports an empty draft set. What must be true is that the blog line met the probe
-  // rather than passing on an empty set.
-  const draftLine =
-    artifacts.output.split('\n').find((line) => line.includes('blog: no draft entry has a page')) ??
-    '';
-  check(
-    'the blog draft assertion judged a real draft, not an empty set',
-    draftLine.includes(DRAFT_ID),
-    draftLine.trim() === '' ? 'the check produced no line at all' : draftLine.trim(),
-  );
+
+  // Per collection, judged on that collection's own line. One assertion over the whole
+  // output was my first version and it went red on the projects line, which was right:
+  // dismissing it would have hidden exactly the gap this per-collection probe closes.
+  for (const probe of DRAFT_PROBES) {
+    const line =
+      artifacts.output
+        .split('\n')
+        .find((candidate) =>
+          candidate.includes(`${probe.collection}: no draft entry has a page`),
+        ) ?? '';
+    check(
+      `${probe.collection}: the draft assertion judged a real draft, not an empty set`,
+      line.includes(probe.id),
+      line.trim() === '' ? 'the check produced no line at all' : line.trim(),
+    );
+  }
 } finally {
-  if (existsSync(draftPath)) {
-    unlinkSync(draftPath);
+  for (const probe of DRAFT_PROBES) {
+    if (existsSync(probe.path)) {
+      unlinkSync(probe.path);
+    }
   }
 }
 
-check('draft probe removed from the content directory', !existsSync(draftPath), draftRelPath);
+for (const probe of DRAFT_PROBES) {
+  check(`draft probe removed: ${probe.collection}`, !existsSync(probe.path), probe.relPath);
+}
 
 const after = gitStatus();
 console.log('\ngit status after:');
