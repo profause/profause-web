@@ -642,6 +642,29 @@ check(
   }
 }
 
+// 14. The search page's no-JavaScript fallback (P3-06). The page is a shell filled by an
+// island, so without JavaScript it is an input that does nothing — which is why the page
+// must say so and point at the two archives. A `<noscript>` that exists but names neither
+// archive would pass a presence check and still be a dead end.
+{
+  const html = indexHtml.get('search/index.html') ?? '';
+  const noscript = /<noscript>([\s\S]*?)<\/noscript>/.exec(html)?.[1] ?? '';
+  const text = noscript
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  check(
+    'search: the page carries a no-JavaScript message',
+    text !== '',
+    text === '' ? 'no <noscript> content' : text.slice(0, 80),
+  );
+  check(
+    'search: the no-JavaScript message links both archives',
+    /href="\/blog"/.test(noscript) && /href="\/projects"/.test(noscript),
+    `blog=${/href="\/blog"/.test(noscript)} projects=${/href="\/projects"/.test(noscript)}`,
+  );
+}
+
 console.log(
   failures === 0
     ? '\nall built-output checks passed'
