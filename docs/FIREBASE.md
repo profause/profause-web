@@ -54,17 +54,28 @@ have to guess at.
 
 ## 2. Queries and their indexes
 
-`firestore.indexes.json` holds the composite indexes the editorial tool's queries need. The
-Admin SDK still requires them: an index is a property of the query, not of the credential.
+`firestore.indexes.json` declares six composites. Three are the ones the editorial tool issues and
+three are not issued by any command yet; the Admin SDK requires them either way, because an index
+is a property of the query, not of the credential.
 
 | Query (`tools/editorial`) | Index |
 |---|---|
-| `list --status`, newest `collectedAt` | `status ASC, collectedAt DESC` |
-| + filtered by `sourceId` | `status ASC, sourceId ASC, collectedAt DESC` |
-| + filtered by `category` | `status ASC, category ASC, collectedAt DESC` |
-| + filtered by `sourceId` and `category` | `status ASC, sourceId ASC, category ASC, collectedAt DESC` |
-| review history for one item | `newsItemId ASC, at DESC` |
-| published items, feed order (ADR-002 snapshot, Phase 5) | `status ASC, publishedAt DESC` |
+| `list --status`, newest `publishedAt` first (`list` without the flag runs this once per status) | `status ASC, publishedAt DESC` |
+| `show <id>`'s review history, which asks `at` descending and reverses | `newsItemId ASC, at DESC` |
+| `sources list`, ordered by `name` | single-field, automatic — no declaration |
+
+Those are the three tuples the tool exists to issue, and they are the three
+`tools/editorial/tests/emulator/index-coverage.ts` checks: each row is derived from the same
+exported `QueryShape` the query is built from, so a query that changes cannot leave a hand-retyped
+tuple behind, and the emulator half prints each `list --status` count with a total-of-four guard so
+"no rows" cannot pass as "index served".
+
+Three of the six declarations in `firestore.indexes.json` are issued by **no command today** —
+`status + sourceId + collectedAt`, `status + category + collectedAt`, and the pair — because
+`list` takes only `--status`; they are what the dashboard offered and what a filtered list or
+Phase 5's ingestion would need. They stay, and they are **unwatched**: a static index check can
+only cover a query that exists, so an index nobody issues is one nothing tests. Deleting them, or
+giving them a caller, is a Phase 5 decision recorded as **F64** rather than a thing to settle here.
 
 `status` is in every news query because an editorial list is by definition filtered; an
 unfiltered list of `news` is what the public is denied, and no client query needs an index for
@@ -72,8 +83,10 @@ it. `sources` is read whole and ordered by `name` (single-field index).
 
 Phase 4 kept a static check, in the dashboard's test tree, that failed when a query the
 dashboard ran had no committed index — the emulator serves any query without one, so a green
-emulator run says nothing about production. That check was deleted with the dashboard; P4R-03
-reinstates it beside the CLI's query shapes rather than leaving the indexes unwatched.
+emulator run says nothing about production. That check was deleted with the dashboard. P4R-03
+reinstated it for the queries the CLI actually issues, which is the whole of what such a check can
+cover; the three unissued declarations above are outside it by construction, and F64 is the row
+that says so rather than a silence.
 
 ## 3. Security rules
 
