@@ -30,7 +30,7 @@ describe('.env.example', () => {
    * this same list, which over an empty list passes whatever the template says — the
    * fails-open shape. Adding a browser-visible key is a decision against ADR-006, so it
    * takes two edits — this expectation, and the template parity below — plus a reason in
-   * the diff. The schema here; the template below.
+   * the diff. The key list here; the template below.
    */
   it('declares no browser key at all, because the public site reads no environment (ADR-006)', () => {
     expect(publicEnvKeys, 'a PUBLIC_ key is a browser-side config; ADR-006 removed them').toEqual(
@@ -38,12 +38,27 @@ describe('.env.example', () => {
     );
   });
 
-  it('declares exactly the public keys the schema knows about, which today is none', () => {
+  it('declares exactly the public keys the list knows about, which today is none', () => {
     // The template is the only env file in git, so a `PUBLIC_*` line here is the first
-    // sign of a browser-side config coming back. The other half — a schema key the
-    // template does not document — is the expectation above.
+    // sign of a browser-side config coming back. The other half — a key the list carries
+    // and the template does not document — is the expectation above.
     const examplePublicKeys = [...example.keys()].filter((key) => key.startsWith('PUBLIC_'));
     expect(examplePublicKeys.sort()).toEqual([...publicEnvKeys].sort());
+  });
+
+  /**
+   * Two kinds of template line look alike and are not. One whose reader was **deleted**
+   * — `FUNCTIONS_ADMIN_EMAILS`, whose allow-list P4R-04 removed — offers a variable
+   * nothing can ever read again: a trap. One whose reader is **planned** —
+   * `FIREBASE_SERVICE_ACCOUNT_JSON` for the CI snapshot and `tools/editorial`, and
+   * `EDITORIAL_OPERATOR` when P4R-03 lands — is a contract.
+   *
+   * Pinning the exact set is what keeps the difference visible. Without it, putting the
+   * dead line back red nothing at all, because every other assertion here filters on
+   * `PUBLIC_` or names one key; a removal whose control cannot fail is not a removal.
+   */
+  it('carries exactly these variables, so a dead one cannot come back quietly', () => {
+    expect([...example.keys()].sort()).toEqual(['FIREBASE_SERVICE_ACCOUNT_JSON']);
   });
 
   it('keeps the Admin SDK credential out of the browser and unfilled', () => {
