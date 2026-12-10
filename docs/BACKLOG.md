@@ -31,6 +31,8 @@ Review is never done by the author of the change. Code-reviewer reviews lane wor
 
 Gate to Phase 2: all nine tasks accepted and `npm run verify` green on the branch, then merged by Me into `main`.
 
+Audit (2026-12-10): all nine tasks accepted by independent review; six findings fixed on the branch before merge — F1 `build.format: 'directory'` so `Astro.url` is the served URL (ADR-005), F2 `http(s)`-only URL fields, F3 deploy-test externals assertion that cannot fail open, F4 `.gitignore` for `.firebaserc`/service-account files, F5 README wording about inlining, F6 `keyof` parity between the parsed and published shapes. Deferred to their phases: `site` + canonicals (P2-08), render-time href hardening (P2-07), news invariants (P5-03/P5-06). The `firebase functions:list` half of P1-07 is justification-accepted — no authenticated project exists yet.
+
 **P1-01 Monorepo scaffold**
 Create npm workspaces `apps/*`, `packages/*`; `apps/web`, `apps/functions`, `packages/shared`; root `tsconfig.base.json` (strict), `.gitignore` (node_modules, dist, .env*, .astro, .cache, lib, coverage), `.nvmrc`, `engines`, root scripts that fan out to workspaces.
 *AC:* `npm ci` from a clean clone exits 0; `npm ls -ws --depth 0` lists the three workspaces; no `.env` or secret file is tracked (`git ls-files | grep '\.env'` shows only `.env.example`).
@@ -77,8 +79,8 @@ Depends on: P1 gate. Must not edit `src/content/**`, `src/lib/content/**`, `keys
 - **P2-04** About page from structured content, not hardcoded prose in the component.
 - **P2-05** Projects index + detail, plus the site-wide 404 page (`src/pages/404.astro` → `dist/404.html`, which Firebase Hosting serves automatically under `cleanUrls`). *AC:* only non-draft entries listed; draft detail returns 404; an unknown route returns the 404 page with status 404 in the hosting emulator; each card links to its detail.
 - **P2-06** Blog index + article page (typography, TOC, reading time hook owned by L3). *AC:* draft absent from listing and not built; metadata per article present.
-- **P2-07** News page against a fixture of the `NewsItem` type until ADR-002 lands (depends on L5 for live data). *AC:* fixture-driven page renders approved/published items only, with source attribution and outbound links using `rel="noopener"`.
-- **P2-08** SEO: canonical URLs, OG/Twitter tags, `sitemap.xml`, `robots.txt`, JSON-LD for Article. *AC:* built output contains a sitemap listing every published route; every page has a unique title and description; OG image resolves.
+- **P2-07** News page against a fixture of the `NewsItem` type until ADR-002 lands (depends on L5 for live data). *AC:* fixture-driven page renders approved/published items only, with source attribution; outbound links are rendered as anchors only when the value parses as `http(s)` (the contracts reject the rest, but the page must not pass a value straight into `href`), and carry `rel="noopener noreferrer"`.
+- **P2-08** SEO: canonical URLs, OG/Twitter tags, `sitemap.xml`, `robots.txt`, JSON-LD for Article. *AC:* Astro `site` is configured from the owner's domain (decision 6) before any canonical is written; built output contains a sitemap listing every published route; every page has a unique title and description; no canonical or `og:url` value ends in `.html` or points at a redirect (grep the built HTML, then check one in the hosting emulator); OG image resolves.
 - **P2-09** Accessibility and responsive evidence pass. *AC:* axe on every route with 0 critical/serious issues; keyboard-only walkthrough of nav, theme toggle, forms; results pasted.
 
 ## 5. Phase 3 — Content publishing (owner: L3, branch `feat/phase3-content`)
@@ -111,10 +113,10 @@ Depends on: P4-02/04 contracts accepted and ADR approval of the news schema. Own
 
 - **P5-01** Source registry read from Firestore `sources`, with validation and a seeded default set (public feeds only).
 - **P5-02** Fetch + parse RSS/Atom with timeouts, per-source failure isolation, HTML stripped and text escaped.
-- **P5-03** Dedupe by `canonicalUrl` and `fingerprint`, idempotent re-runs. *AC:* running twice over the same fixtures creates zero new documents; URL variants (tracking params, http/https, trailing slash, AMP) collapse to one.
+- **P5-03** Dedupe by `canonicalUrl` and `fingerprint`, idempotent re-runs. *AC:* running twice over the same fixtures creates zero new documents; URL variants (tracking params, http/https, trailing slash, AMP) collapse to one; a second document with an existing `canonicalUrl` is rejected by a test, not only by luck (invariant 1).
 - **P5-04** Category classification from source mapping + keyword rules; documented, deterministic, unit-tested. No LLM call in v1 unless the owner asks.
 - **P5-05** Scheduled collection function (e.g. every 6 h) with batching, per-run limits, structured logs and a run summary document.
-- **P5-06** Editorial actions with `reviewEvents` and state transitions; no path sets `published` without an explicit human action.
+- **P5-06** Editorial actions with `reviewEvents` and state transitions; no path sets `published` without an explicit human action. *AC:* a test asserts that ingestion writes new items as `pending_review` and that no ingestion code path can set `approved`, `rejected` or `published` (invariant 2); `reviewEvents` documents are never updated or deleted (invariant 4).
 - **P5-07** ADR-002 implementation: publish → snapshot/rebuild path, with the nightly refresh; document latency.
 - **P5-08** Tests use recorded fixtures and the emulator; **no network in tests**. *AC:* `npm -w apps/functions test` passes offline (`--offline`/no DNS assertion documented).
 
@@ -136,6 +138,7 @@ Depends on: P4-02/04 contracts accepted and ADR approval of the news schema. Own
 3. **Sign-in method** for the admin: Google account or email/password? Which email(s) are administrators?
 4. **Keystatic in production**: local-only editing plus git (ADR-001 default), SSR-hosted Keystatic, or Keystatic Cloud? Local-only needs no extra infrastructure but means editing MDX on this machine, not in the deployed browser.
 5. **News freshness tolerance**: nightly rebuild (static, SEO-friendly, up to ~24 h delay) or client-side fetch (instant, weaker SEO)? ADR-002 default is nightly + publish dispatch.
+6. **Domain for `site`**: which absolute URL is canonical (apex vs `www`, and which hostname)? Astro's `site` is unset, so no canonical URL or `og:url` can be generated — P2-08 is blocked on this, and Phase 2 ships without an answer only by leaving canonicals out.
 
 ## 10. Task report format (required from every agent)
 
@@ -157,7 +160,7 @@ Remaining work:
 | ID | Owner | State |
 |---|---|---|
 | P0-01…P0-05 | Me | done |
-| P1-01…P1-09 | SWE | assigned 2026-12-10 |
+| P1-01…P1-09 | SWE | audit complete 2026-12-10; F1–F6 fixes in flight, then merge |
 | P2-01…P2-09 | L2 | blocked on P1 gate |
 | P3-01…P3-07 | L3 | blocked on P1 gate |
 | P4-01…P4-07 | L4 | blocked on P1 gate + decisions 1,3 |

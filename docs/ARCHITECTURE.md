@@ -55,6 +55,8 @@ These are the interfaces Agents 3, 4 and 5 integrate against. TypeScript is the 
 
 **Optional properties are declared `T | undefined` in the implementation** (e.g. `slug?: string | undefined`) even though this block writes them as `slug?: string`. Every workspace compiles with `exactOptionalPropertyTypes: true`, zod's parse output types an optional key as `T | undefined`, and Firestore returns absent fields as `undefined`. Declaring it keeps `newsItemSchema.parse(...)` assignable to `NewsItem`, which the Phase 4 repository layer relies on; without it `tsc` reports TS2375. This is a type-level clarification, not a change to the contract's meaning.
 
+**URL fields are `http(s)` only.** `originalUrl`, `canonicalUrl` and `feedUrl` validate with `z.url({ protocol: /^https?$/i })`, not bare `z.url()`: zod's default accepts `javascript:`, `data:`, `file:` and `ftp:` (measured on zod 4.6.7), and these values come straight from untrusted RSS. A `javascript:` href rendered in Phase 2/4 is XSS on click, and a junk `canonicalUrl` poisons invariant 1 because it is the dedupe key. The schema gate is the first line; Phase 4 still renders outbound links only for `http(s)` values with `rel="noopener noreferrer"`.
+
 ```ts
 export type NewsStatus = "pending_review" | "approved" | "rejected" | "published";
 
@@ -66,8 +68,8 @@ export interface NewsItem {
   id: string;
   title: string;
   description: string;        // feed summary, plain text, max 500 chars
-  originalUrl: string;        // exactly as it appeared in the feed
-  canonicalUrl: string;       // normalized URL, unique key for dedupe
+  originalUrl: string;        // exactly as it appeared in the feed, http(s) only
+  canonicalUrl: string;       // normalized URL, unique key for dedupe, http(s) only
   fingerprint: string;        // sha256(canonicalUrl) — dedupe + stable id
   sourceId: string;
   sourceName: string;         // denormalized for display
@@ -100,7 +102,7 @@ export interface ReviewEvent {
 export interface NewsSource {
   id: string;
   name: string;
-  feedUrl: string;
+  feedUrl: string;            // http(s) only
   enabled: boolean;
   categories: NewsCategory[];
   lastFetchedAt?: string;
@@ -171,13 +173,30 @@ Default: the news pages are generated from a build-time snapshot of `published` 
 **Status:** accepted.
 npm workspaces (`apps/*`, `packages/*`) with one lockfile at the root. `packages/shared` builds to `dist/` with type declarations and an `exports` map. Cloud Functions are bundled with esbuild to a single `lib/index.js` so that workspace hoisting and deploy size cannot break deployment; `firebase.json` predeploy runs the build. `pnpm` is installed on the host but is not used.
 
-**Deployable Functions manifest (measured constraint).** `apps/functions/package.json` names **no** workspace package in any dependency field, not even `devDependencies`: upload runs `npm install --omit=dev` in a copy of that directory, and npm still resolves the full tree including dev dependencies, so `@profause-web/shared: "*"` 404s against the registry and fails the deploy. `firebase-functions` is the only runtime dependency; `zod` and the shared contracts are `devDependencies`/workspace packages that esbuild inlines into `lib/index.js` at predeploy time. Phase 5 may `import` the shared contracts in Functions source — the bundle inlines them — but must never add them to the manifest. `apps/functions/src/deploy.test.ts` pins this.
+**Deployable Functions manifest (measured constraint).** `apps/functions/package.json` names **no** workspace package in any dependency field, not even `devDependencies`: upload runs `npm install --omit=dev` in a copy of that directory, and npm still resolves the full tree including dev dependencies, so `@profause-web/shared: "*"` 404s against the registry and fails the deploy. `firebase-functions` is the only runtime dependency; `zod` and the shared contracts are `devDependencies`/workspace packages. Phase 5 may `import` the shared contracts in Functions source — esbuild bundles whatever the entry point reaches, so they are inlined **once they are imported** — but must never add them to the manifest. `apps/functions/src/deploy.test.ts` pins this.
+
+**Measured state at Phase 1 (do not read the above as already exercised):** `src/index.ts` exports only `health`, so `apps/functions/lib/index.js` is 2 316 bytes and contains neither `zod` nor the shared contracts. The inlining property is unexercised until Phase 5 imports them; when it does, prove the bundle is still self-contained with the same copy + `npm install --omit=dev` + `require(lib/index.js)` check, not by reading esbuild's configuration.
 
 ### ADR-004 — Administrator authorization
 **Status:** accepted.
 One Firebase Auth project; administrators hold the custom claim `admin: true`, set by a documented script/console step (never by a client). Security rules and Functions check the claim. Optional allow-list of admin emails in Functions env is for bootstrapping only.
 
 ### ADR-005 — URL convention: clean URLs, no trailing slash
-**Status:** accepted (2026-12-10).
-Hosting serves `cleanUrls: true` with `trailingSlash: false`, so the public URL of a route is `/about`, never `/about/`. Astro is configured to match: `trailingSlash: 'never'` with `build: { format: 'file' }`, which emits `about.html` rather than `about/index.html`. With Astro's defaults every internal link would be canonicalised with a trailing slash that hosting then 301s away, so Phase 2's "no broken navigation links" criterion would only hold through a redirect per link. Measured on a probe tree in the hosting emulator: `/`, `/probe`, `/probe/nested` → 200 first hop; `/probe.html`, `/probe/`, `/probe/nested/` → 301 to the clean URL; each 301 resolves to 200 in one hop (no loop). Any future route that needs its own URL convention must keep that pair in agreement.
+**Status:** accepted (2026-12-10), amended (2026-12-10, after audit) — emit `route/index.html`, not `route.html`.
+Hosting serves `cleanUrls: true` with `trailingSlash: false`, so the public URL of a route is `/about`, never `/about/`. Astro is configured to match: `trailingSlash: 'never'` with `build: { format: 'directory' }`, which emits `about/index.html`. Measured on a probe tree in the hosting emulator: `/`, `/probe`, `/probe/nested` → 200 first hop; `/probe/index.html`, `/probe/`, `/probe/nested/` → 301 to the clean URL; each 301 resolves to 200 in one hop (no loop).
+
+**Why `directory` and not `file`** (the amendment). The first version of this ADR chose `format: 'file'`, which emits `about.html`; the public URL table was identical, so it looked correct. It was not: with `format: 'file'` the *build-time* URL Astro itself derives points at the file, not at the served URL. Measured on the same probe tree, `Astro.url` inside the page:
+
+```
+format: 'file'       dist/probe.html              Astro.url.pathname → /probe.html
+                     dist/probe/nested.html       → /probe/nested.html
+format: 'directory'  dist/probe/index.html        Astro.url.pathname → /probe
+                     dist/probe/nested/index.html → /probe/nested
+```
+
+`/probe.html` is a URL hosting answers with a 301, so every canonical, `og:url`, breadcrumb or `aria-current` comparison derived from `Astro.url` would have pointed at a redirect, and `/blog` vs `/blog.html` comparisons would never match. Nothing consumed it in Phase 1, which is why the gate passed. `format: 'directory'` keeps the same public URL table *and* makes `Astro.url` the served URL, so the rule four lanes depend on is enforced by configuration rather than remembered. Astro emits no warning or error for `trailingSlash: 'never'` with `format: 'directory'`.
+
+**`site` is unset, so `Astro.url.href` is `http://localhost:4321/…` at build time.** Canonical URLs and `og:url` therefore cannot be written until `site` is configured; P2-08 owns that and it needs the domain from the owner. Until then no page may derive a canonical from `Astro.url`.
+
+Any future route that needs its own URL convention must keep the hosting pair and the Astro emit format in agreement.
 **Hosting emulator port:** `firebase.json` sets `hosting.port: 5050` because macOS AirPlay Receiver listens on 5000, which makes the default emulator port unusable on the owner's machine.
