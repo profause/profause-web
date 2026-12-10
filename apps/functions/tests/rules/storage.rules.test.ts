@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { RulesTestEnvironment } from '@firebase/rules-unit-testing';
-import { expectDenied, startTestEnvironment } from '../rules/test-environment';
-import { ADMIN_CLAIMS, READER_CLAIMS, USER_UID, ADMIN_UID } from '../rules/fixtures';
+import { expectDenied, startTestEnvironment } from './test-environment';
+import { ADMIN_CLAIMS, READER_CLAIMS, USER_UID, ADMIN_UID } from './fixtures';
 
 /**
  * storage.rules — P4-05.
@@ -12,7 +12,7 @@ import { ADMIN_CLAIMS, READER_CLAIMS, USER_UID, ADMIN_UID } from '../rules/fixtu
  * upload that a valid administrator makes successfully.
  *
  * Run with:
- *   firebase emulators:exec --only firestore,storage 'npm -w apps/web run test:rules'
+ *   firebase emulators:exec --only firestore,storage 'npm -w apps/functions run test:rules'
  */
 
 const COVER_PATH = 'news/covers/news-0001/cover.png';

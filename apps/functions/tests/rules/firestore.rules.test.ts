@@ -34,7 +34,7 @@ import {
  * also asserts the reason (`permission-denied`), not just that a promise rejected.
  *
  * Run with:
- *   firebase emulators:exec --only firestore 'npm -w apps/web run test:rules'
+ *   firebase emulators:exec --only firestore 'npm -w apps/functions run test:rules'
  */
 
 const PUBLISHED_ID = 'news-published-1';
