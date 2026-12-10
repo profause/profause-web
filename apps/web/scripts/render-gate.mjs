@@ -261,7 +261,28 @@ try {
       console.log(`  ${line.trim()}`);
     }
   }
-  check('every non-draft entry has a page, no draft entry has one', artifacts.status === 0);
+  // Two assertions, not one. The aggregate used to be named after the entry↔page
+  // assertion, so every unrelated failure inside build.mjs — a sitemap contradiction, a
+  // robots.txt one — reported itself as a draft/page defect and sent the reader to the
+  // wrong subsystem (F29). The gate's own verdict is now named as the gate, and the
+  // entry↔page assertion is judged on its own line in build.mjs's output, so a failure
+  // elsewhere leaves it green and says where to look.
+  const failing = artifacts.output
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith('FAIL'));
+  check(
+    'the built-output gate passed (scripts/verify/build.mjs exited 0)',
+    artifacts.status === 0,
+    failing.length === 0
+      ? ''
+      : `${failing.length} failing assertion(s), first: ${failing[0].slice(0, 100)}`,
+  );
+  check(
+    'every non-draft entry has a page, no draft entry has one',
+    !artifacts.output.includes('FAIL every non-draft entry has a page, no draft entry has one'),
+    failing.length === 0 ? '' : 'judged on that line alone, not on the gate as a whole',
+  );
 
   // Per collection, judged on that collection's own line. One assertion over the whole
   // output was my first version and it went red on the projects line, which was right:
