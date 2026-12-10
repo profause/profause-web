@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { LoaderContext } from 'astro/loaders';
-import { auditedMarkdownLoader } from './loader';
+import { auditedMarkdownLoader, slugMismatchProblems } from './loader';
 
 /**
  * The loader is where the audit becomes a build failure, so its two failure paths are
@@ -109,5 +109,48 @@ describe('audited markdown loader', () => {
     // load fails on that — and it must not be the audit's.
     expect(error).toBeInstanceOf(Error);
     expect((error as Error).message).not.toMatch(/frontmatter/i);
+  });
+});
+
+/**
+ * The tolerated `slug` key (§5): the equality rule, tested as the pure decision it is.
+ *
+ * The rule runs over `context.store` after `glob` has loaded the collection, because the
+ * id is the evidence (`glob` takes a truthy frontmatter `slug` as the id before the file
+ * path). That seat means the loader's own rows cannot be written against a stand-in
+ * context — there is no store to load into — so the wiring is proven at build level: a
+ * real `astro build` refuses `slug: <other>` naming the file and accepts the other four
+ * spellings, × both collections, with the equality check removed as the control. These
+ * rows pin the decision that build is exercising.
+ */
+describe('tolerated slug key', () => {
+  it('names the file whose stored id is not its own name, and where the id went', () => {
+    expect(slugMismatchProblems('./blog', ['hello-world.mdx'], ['another-post'])).toEqual([
+      './blog/hello-world.mdx: the entry is not stored under its file name "hello-world" (stored instead as "another-post") — a frontmatter `slug` replaces it, and the file name is the only slug this site has, so delete the key or write exactly "hello-world"',
+    ]);
+  });
+
+  it('reports nothing when every entry is stored under its file name', () => {
+    // The empty string the editor writes and `slug: <id>` both store the id, so both are
+    // silent here; that is the whole tolerance, and it needs no special case.
+    expect(
+      slugMismatchProblems('./blog', ['hello-world.mdx', 'second.mdx'], ['hello-world', 'second']),
+    ).toEqual([]);
+  });
+
+  it('names every file that moved, and lists an id that arrived without a file', () => {
+    const problems = slugMismatchProblems('./blog', ['a.mdx', 'b.mdx'], ['b', 'from-a-slug']);
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('./blog/a.mdx: the entry is not stored under its file name "a"');
+    expect(problems[0]).toContain('(stored instead as "from-a-slug")');
+  });
+
+  it('names a file whose id is missing when the store holds nothing for it', () => {
+    // A store that lost the entry is the same failure from the author's side — the entry
+    // has no page — so it is reported rather than skipped.
+    expect(slugMismatchProblems('./blog', ['a.mdx'], [])[0]).toContain(
+      './blog/a.mdx: the entry is not stored under its file name "a"',
+    );
   });
 });
