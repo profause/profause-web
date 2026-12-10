@@ -16,7 +16,7 @@
  * temporary draft entry in the collection and the filter removed from
  * `getStaticPaths`, check 1 fails and names the page that should not exist.
  */
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
 const distDir = process.argv[2] ?? 'apps/web/dist';
@@ -152,7 +152,7 @@ for (const [collection, route] of Object.entries(PAGES)) {
   );
 }
 
-// 3. TOC anchors resolve.
+// 2. TOC anchors resolve.
 // Only a blog entry page is an article: `blog/tags/<term>`, `blog/categories/<term>`
 // and `blog/page/<n>` also live under `blog/`, and holding them to an article's TOC,
 // date and JSON-LD made every new listing route fail a check it was never about.
@@ -184,7 +184,7 @@ check(
   `${tocLinksChecked} links`,
 );
 
-// 4. Unique title and description per page.
+// 3. Unique title and description per page.
 const titles = new Map();
 const descriptions = new Map();
 for (const page of builtPages) {
@@ -217,7 +217,7 @@ check(
     .join('; '),
 );
 
-// 5. Article metadata.
+// 4. Article metadata.
 for (const page of articlePages) {
   const html = indexHtml.get(page) ?? '';
   const hasDate = /<time datetime="\d{4}-\d{2}-\d{2}"/.test(html);
@@ -230,7 +230,16 @@ for (const page of articlePages) {
   );
 }
 
-// 6. Canonicals and Open Graph URLs (P2-08). Derived from the file path, so a page
+// `robots.txt` is an instruction to a crawler, so the canonical checks below read it
+// rather than assume which routes are content: a route under a `Disallow:` prefix must
+// stay out of the sitemap, and every other page must be in it.
+const robotsPath = join(distDir, 'robots.txt');
+const robots = existsSync(robotsPath) ? readFileSync(robotsPath, 'utf8') : '';
+const disallowed = [...robots.matchAll(/^Disallow:\s*(\S+)\s*$/gm)]
+  .map((match) => match[1])
+  .filter((path) => path !== '' && path !== '/');
+
+// 5. Canonicals and Open Graph URLs (P2-08). Derived from the file path, so a page
 // that emits a wrong URL is caught rather than a page that emits the same wrong one
 // after the layout and the check share a bug.
 const sitemapFiles = walk(distDir, (name) => /^sitemap.*\.xml$/.test(name));
@@ -267,10 +276,17 @@ for (const route of pageRoutes) {
   check(`${route}: canonical is the served URL`, canonical === expected, canonical || 'missing');
   check(`${route}: og:url matches the canonical`, ogUrl === canonical, ogUrl || 'missing');
   check(`${route}: no canonical ends in .html`, !canonical.endsWith('.html'), canonical);
-  check(`${route}: is listed in the sitemap`, sitemapUrls.has(expected), expected);
+  const isContent = !disallowed.some((prefix) => route.startsWith(prefix));
+  check(
+    isContent
+      ? `${route}: is listed in the sitemap`
+      : `${route}: stays out of the sitemap (robots.txt disallows it)`,
+    isContent ? sitemapUrls.has(expected) : !sitemapUrls.has(expected),
+    expected,
+  );
 }
 
-// 7. The 404 page must be indexable-never and canonical-free.
+// 6. The 404 page must be indexable-never and canonical-free.
 {
   const html = indexHtml.get('404.html') ?? '';
   check('404: is marked noindex', /<meta name="robots" content="noindex"/.test(html));
@@ -278,7 +294,7 @@ for (const route of pageRoutes) {
   check('404: is not in the sitemap', ![...sitemapUrls].some((url) => url.endsWith('/404')));
 }
 
-// 8. The Open Graph image exists in the build at the URL the pages point at.
+// 7. The Open Graph image exists in the build at the URL the pages point at.
 {
   const ogImage =
     /<meta property="og:image" content="([^"]+)"/.exec(indexHtml.get('index.html') ?? '')?.[1] ??
@@ -302,7 +318,7 @@ for (const route of pageRoutes) {
   );
 }
 
-// 9. Article structured data parses and describes an Article.
+// 8. Article structured data parses and describes an Article.
 for (const page of articlePages) {
   const html = indexHtml.get(page) ?? '';
   const raw = /<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(html)?.[1] ?? '';
@@ -329,7 +345,7 @@ for (const page of articlePages) {
   }
 }
 
-// 6. Structural routes (P3-02). These are not derived from entries — a tag page exists
+// 9. Structural routes (P3-02). These are not derived from entries — a tag page exists
 // because a term does, and `/blog/page/2` exists because the listing needs a second
 // page — so the render gate, which judges entry↔page fidelity, cannot see them.
 const publishedBlog = readEntries('blog').filter((entry) => !entry.draft);
@@ -371,7 +387,7 @@ check(
   needsPage2 === hasPage2,
 );
 
-// 7. A term page that exists but lists nothing. Existence alone was not enough: after
+// 10. A term page that exists but lists nothing. Existence alone was not enough: after
 // the P3-02 swap the only filter on a tag or category page is the helper's, so a helper
 // that returned `[]` would leave every page present, valid and empty — the route checks
 // above would stay green. These read the article links out of the built pages and hold
@@ -432,7 +448,7 @@ termPageChecks({
   noun: 'published',
 });
 
-// 8. Article footers (P2-06). `getStaticPaths` hands `relatedPosts`' list to the footer
+// 11. Article footers (P2-06). `getStaticPaths` hands `relatedPosts`' list to the footer
 // with the older/newer pair removed, so one article is linked once per page. Dropping
 // that subtraction is silent in the markup — the reader sees the same title twice — and
 // nothing in the source says which list a link came from, so the observable is the link
@@ -464,6 +480,29 @@ check(
   `every article page links another article (${articlePages.length} pages)`,
   articlePages.length < 2 || barrenFooters.length === 0,
   articlePages.length < 2 ? 'one article on disk: nothing to link' : barrenFooters.join(', '),
+);
+
+// 12. The sitemap against `robots.txt` (P2-08). Both files are instructions to a
+// crawler and the build writes both, so they are compared here rather than trusted: a
+// sitemap entry under a `Disallow:` prefix invites a fetch the same build forbids.
+// Read from `dist/robots.txt`, not from a constant, so a route that gains a `Disallow`
+// line is covered without editing this check.
+const sitemapPaths = [...sitemapUrls].map((url) => new URL(url).pathname);
+const sitemapOrigins = new Set([...sitemapUrls].map((url) => new URL(url).origin));
+check(
+  'robots.txt points at the sitemap and every entry sits on one origin',
+  robots !== '' &&
+    sitemapOrigins.size === 1 &&
+    robots.includes(`Sitemap: ${[...sitemapOrigins][0]}/sitemap`),
+  `robots.txt ${robots === '' ? 'missing' : 'present'}, origins: ${[...sitemapOrigins].join(', ') || 'none'}`,
+);
+const forbidden = sitemapPaths.filter((path) =>
+  disallowed.some((prefix) => path.startsWith(prefix)),
+);
+check(
+  `the sitemap lists nothing robots.txt disallows (${disallowed.join(', ') || 'nothing disallowed'})`,
+  forbidden.length === 0,
+  forbidden.map((path) => path).join(', '),
 );
 
 console.log(
