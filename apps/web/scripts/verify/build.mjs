@@ -3,6 +3,12 @@
  *
  * Usage: node apps/web/scripts/verify/build.mjs [distDir] [contentDir]
  *
+ * Run it from the repository root: the defaults are repo-relative, so a run from
+ * `apps/web` resolves them to `apps/web/apps/web/dist` and finds nothing — today an
+ * uncaught `ENOENT` with no assertion text, and a named `FAIL` once F31's guard lands.
+ * When a control fails without a `FAIL` line naming an assertion, check that the
+ * harness found the artefact before reading the exit code.
+ *
  * Checks the artifacts, not the source: what was built must match what the content
  * files say is publishable, and what it says about itself must be consistent.
  *
@@ -17,7 +23,7 @@
  * `getStaticPaths`, check 1 fails and names the page that should not exist.
  */
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join, posix, relative } from 'node:path';
 import { keystaticChecks } from './keystatic.mjs';
 
 const distDir = process.argv[2] ?? 'apps/web/dist';
@@ -663,6 +669,242 @@ check(
     'search: the no-JavaScript message links both archives',
     /href="\/blog"/.test(noscript) && /href="\/projects"/.test(noscript),
     `blog=${/href="\/blog"/.test(noscript)} projects=${/href="\/projects"/.test(noscript)}`,
+  );
+}
+
+// 15. The admin surface is gone for good (ADR-006, P4R-01). These two assertions are
+// what make the deletion permanent instead of one commit someone can quietly reverse:
+// a route that comes back is caught by its path, and a browser Firebase SDK that comes
+// back is caught by the string its imports leave in the code the build emits. Both read
+// the artefact, so neither can be satisfied by a source tree that merely agrees with
+// itself — and the page↔sitemap rules above are what then catch a reintroduced `/admin`
+// page by what the page says about itself, without a filter clause naming it.
+//
+// Each assertion's check name is its stable id (`no dist/admin path`,
+// `no firebase in emitted script`): a control pastes the line that fired, not an exit
+// code, and `/admin` planted in `dist` trips two assertions on a tree that has both.
+{
+  const emittedFiles = walk(distDir);
+  const relativeToDist = (file) => relative(distDir, file).replaceAll('\\', '/');
+
+  // The route, as a path prefix rather than one file: `dist/admin/index.html` is the
+  // shape today, but a nested page, a sibling file route (`dist/admin.html`, which is what
+  // `pages/admin.astro` writes) or a chunk under it is the same defect.
+  const adminPaths = emittedFiles
+    .map(relativeToDist)
+    .filter((path) => /^admin(\.html)?$/.test(path) || path.startsWith('admin/'));
+  check(
+    'no dist/admin path',
+    adminPaths.length === 0,
+    adminPaths.length === 0
+      ? 'absent, as a deleted dashboard must be'
+      : `emitted: ${adminPaths.join(', ')}`,
+  );
+
+  // The SDK, in **script scope**: every emitted `.js` file and every inline `<script>`
+  // body. The scope is a claim about the question ("is a browser SDK bundled?"), not a
+  // convenience: this site's own copy names "Firebase Hosting" as a technology in five
+  // emitted files, so a site-wide scan could only go green by deleting the sentence that
+  // describes the owner's project. The prose control — a planted page saying "Firebase"
+  // in text — is what proves text stays out of scope.
+  //
+  // The predicate scans by default and exempts by name, which is the direction that fails
+  // loudly. Skipping types the check does not recognise would hide the signal it exists
+  // for: an `importmap` naming `gstatic.com/firebasejs` loads that SDK at runtime, so the
+  // module it names never appears under `dist` for the `.js` sweep to find, and an
+  // unlisted type would leave scope with no verdict at all.
+  const PROSE_SCRIPT_TYPES = new Set(['application/ld+json']);
+
+  /**
+   * One `<script>` tag's attributes as lowercase name → value, a bare name mapping to
+   * `''`. A regex per attribute is the shape that failed this assertion four ways in one
+   * review: `SRC` in another case, an unquoted value, `src` with no value at all (which a
+   * browser reads as the document URL, so it must reach the rule that calls `src=""` red),
+   * and `data-src`, which contains `src` without being it. The same parser reads `type`,
+   * where the regex failed in the other direction: `TYPE="application/ld+json"` prose
+   * would have been read as executable and failed an id about bundled code. Parsing the
+   * tag once closes the family rather than the four instances of it.
+   */
+  function parseAttrs(attrs) {
+    const parsed = new Map();
+    for (const match of attrs.matchAll(
+      /(?:^|\s)([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g,
+    )) {
+      const name = match[1].toLowerCase();
+      // First spelling wins, as in a browser; a later `src` does not override an earlier.
+      if (parsed.has(name)) continue;
+      parsed.set(name, match[2] ?? match[3] ?? match[4] ?? '');
+    }
+    return parsed;
+  }
+
+  // Matching is case-insensitive because an inlined env script spells its identifiers
+  // `PUBLIC_FIREBASE_*`, `AIza…` keys aside. The set above is the one exemption, and it
+  // is prose-in-a-script-tag: an article's own words, which would otherwise fail a gate
+  // about bundled code.
+  const isEmpty = (body) => body.trim() === '';
+  const scriptBodies = [];
+  const inlineCensus = new Map();
+  const exemptCensus = new Map();
+  const externalScripts = [];
+  // Case-insensitive because the control F42 names is a `.JS` file: a bare `/\\.m?js$/`
+  // reads `probe.mjs` and still misses `PROBE.JS`, which is the half of the same filter
+  // the review called out.
+  for (const file of emittedFiles.filter((name) => /\.(m?js)$/i.test(name))) {
+    const body = readFileSync(file, 'utf8');
+    // An empty file is not a body the scan could have read, and counting it as one is
+    // how a scan passes over nothing. An emptied inline body is the same shape: a
+    // `<script>` tag and nothing else.
+    if (isEmpty(body)) continue;
+    scriptBodies.push({ where: relativeToDist(file), body });
+  }
+  for (const file of emittedFiles.filter((name) => name.endsWith('.html'))) {
+    const html = readFileSync(file, 'utf8');
+    for (const [, attrs, body] of html.matchAll(
+      // `i`, because an uppercase <SCRIPT> is the same element to a browser and was
+      // invisible to every id here.
+      /<script\b((?:[^>"']|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/script>/gi,
+    )) {
+      // A script loaded from elsewhere is scanned by nobody here: its body is empty and
+      // the file it names is not in `dist`. It is collected for the origin check below
+      // instead of being counted as a second copy of the `.js` sweep.
+      // Read through one parser rather than a regex per attribute: see `parseAttrs`.
+      const attributes = parseAttrs(attrs);
+      const src = attributes.get('src');
+      if (src !== undefined) {
+        externalScripts.push({ where: relativeToDist(file), src });
+        continue;
+      }
+      const type = (attributes.get('type') ?? '').toLowerCase();
+      const censusKey = type === '' ? 'untyped' : type.replace(/^application\//, '');
+      if (PROSE_SCRIPT_TYPES.has(type)) {
+        exemptCensus.set(censusKey, (exemptCensus.get(censusKey) ?? 0) + 1);
+        continue;
+      }
+      // The census counts tags, so a type nobody has thought of is reported rather than
+      // leaving scope; the scan counts content, so an empty body is not a body read.
+      inlineCensus.set(censusKey, (inlineCensus.get(censusKey) ?? 0) + 1);
+      if (isEmpty(body)) continue;
+      scriptBodies.push({ where: `${relativeToDist(file)} (inline script)`, body });
+    }
+  }
+
+  // A scan over zero bodies would be the fails-open shape this gate exists to remove,
+  // and today it is not hypothetical: after P4R-01 the site emits no `.js` file at all
+  // and every script is inline. The census rides this line: `untyped 22, module 45,
+  // exempt ld+json 3` is the artefact as measured, and a type appearing here that nobody
+  // expected is a decision someone has to make, rather than a body that quietly stopped
+  // being scanned.
+  const census = [
+    ...[...inlineCensus]
+      .sort(([a], [b]) => (a === 'untyped' ? -1 : b === 'untyped' ? 1 : a.localeCompare(b)))
+      .map(([type, count]) => `${type} ${count}`),
+    ...[...exemptCensus].map(([type, count]) => `exempt ${type} ${count}`),
+  ].join(', ');
+  const jsBodies = scriptBodies.filter(({ where }) => !where.endsWith('(inline script)')).length;
+  check(
+    'the script scan reads scripts (a pass must not mean zero)',
+    scriptBodies.length > 0,
+    `types: ${census} — ${jsBodies} .js file(s), ${
+      scriptBodies.length - jsBodies
+    } inline body(ies) scanned, ${externalScripts.length} script tag(s) with src`,
+  );
+
+  const mentionFirebase = scriptBodies.filter(({ body }) => /firebase/i.test(body));
+  check(
+    'no firebase in emitted script',
+    mentionFirebase.length === 0,
+    mentionFirebase.length === 0
+      ? `${scriptBodies.length} script bodies scanned`
+      : `found in ${mentionFirebase.map(({ where }) => where).join(', ')}`,
+  );
+
+  // A `<script src>` is the one hole both sweeps above leave, and it is the hole that
+  // matters: the body is empty, so there is no script to scan, and the file it names is
+  // fetched from somewhere else, so it is never under `dist` for the `.js` sweep to find.
+  // `https://www.gstatic.com/firebasejs/…` is exactly the shape this gate exists to
+  // forbid, and it would be invisible without this line.
+  //
+  // Four clauses, in order, because `.origin` alone blesses three bugs: a browser reads
+  // `src=""` as the document URL and `src="?q=1"` as a same-document fetch, so both are
+  // "same origin" while loading nothing this gate knows about; and `javascript:`/`data:`
+  // resolve to origin `null`, which must stay red rather than be read as "no origin to
+  // compare". Clause three is what does that work: a source without a scheme is not a
+  // URL this rule can reason about, so it fails before any origin is parsed.
+  //
+  // The origin is the fourth spelling of it in this file — the sitemap/canonical
+  // expectation and the two og-image checks carry the others — and unifying them is F34,
+  // deliberately not this batch. It stays a literal rather than being read off the
+  // sitemap because a rule about script origins should stand on its own value instead of
+  // deriving "the site" from a sibling artefact that may be absent or broken.
+  const SITE_ORIGIN = 'https://profause.online';
+  const isSameOrigin = (src) => {
+    if (src.trim() === '') return false;
+    if (src.startsWith('/')) return !src.startsWith('//');
+    if (!/^[a-z][a-z0-9+.-]*:/i.test(src)) return false;
+    try {
+      return new URL(src, SITE_ORIGIN).origin === SITE_ORIGIN;
+    } catch {
+      return false;
+    }
+  };
+  const foreignScripts = externalScripts.filter(({ src }) => !isSameOrigin(src));
+  check(
+    'no script tag loads from another origin',
+    foreignScripts.length === 0,
+    foreignScripts.length === 0
+      ? `${externalScripts.length} <script src> tag(s), all same-origin`
+      : foreignScripts.map(({ where, src }) => `${where} loads ${JSON.stringify(src)}`).join(', '),
+  );
+
+  // A different question from the origin rule above, and a different hole: "is this
+  // loaded from somewhere else?" is not "does this artefact contain it?". A same-origin
+  // `src="/_astro/missing.js"` is ours and still loads nothing, and a remote URL is
+  // neither read by the `.js` sweep nor present under `dist`. So every `<script src>`
+  // must resolve — relative to the page that names it — to a file the build emitted.
+  const distFile = new Set(emittedFiles.map(relativeToDist));
+  const decodeSafely = (path) => {
+    try {
+      return decodeURIComponent(path);
+    } catch {
+      return path;
+    }
+  };
+  const resolveInsideDist = (src, page) => {
+    const path = src.split(/[?#]/)[0];
+    if (path === '' || path.startsWith('//')) return null;
+    if (/^[a-z][a-z0-9+.-]*:/i.test(path)) {
+      let url;
+      try {
+        url = new URL(path);
+      } catch {
+        return null;
+      }
+      if (url.origin !== SITE_ORIGIN) return null;
+      return url.pathname.replace(/^\/+/, '');
+    }
+    const base = path.startsWith('/') ? '/' : `/${posix.dirname(page)}/`;
+    const resolved = posix.normalize(posix.join(base, path));
+    return resolved.startsWith('/') ? resolved.slice(1) : null;
+  };
+  const unresolved = externalScripts
+    .map(({ where, src }) => ({ where, src, target: resolveInsideDist(src, where) }))
+    .filter(
+      ({ target }) =>
+        target === null || !(distFile.has(target) || distFile.has(decodeSafely(target))),
+    );
+  check(
+    'no external script src',
+    unresolved.length === 0,
+    unresolved.length === 0
+      ? `${externalScripts.length} <script src> tag(s), each one an emitted file`
+      : unresolved
+          .map(({ where, src, target }) =>
+            target === null
+              ? `${where} loads ${JSON.stringify(src)}, which is not a path under dist`
+              : `${where} loads ${JSON.stringify(src)}, and dist has no ${target}`,
+          )
+          .join(', '),
   );
 }
 
