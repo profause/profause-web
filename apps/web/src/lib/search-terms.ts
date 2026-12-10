@@ -14,8 +14,13 @@ import { fold } from './content/fold';
  * `searchIndex` ranks with, exported for this module to call (F45). A second split would
  * drift without any test noticing, because each side's rows would pin its own copy and
  * neither would pin the other — `c++` was the drift that stayed green. Calling it means a
- * change to the rule moves the ranking and the chips in the same commit, and the unit rows
- * in `search-terms.test.ts` plus the browser chip rows fail together if it moves wrongly.
+ * change to the rule moves the ranking and the chips in the same commit.
+ *
+ * What pins it is `search-terms.test.ts` and `search.test.ts`, not the browser chip rows:
+ * the shipped corpus holds one token those rows exercise, `rss`, and no `+`/`#` drift
+ * changes it, so dropping `#` from `tokens()` left the browser pass at 36/36 while the
+ * unit row failed (measured at `9cc6e79`, F60). The browser covers the half its corpus can
+ * see; a row that serves its own `C++`/`C#` document covers the other half.
  *
  * A term is shown when **any** query token appears in it, not when every token does: a
  * two-word query may match one word in a term and the other in the body, and the term is

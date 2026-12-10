@@ -744,7 +744,71 @@ let firstHref = null;
   );
 }
 
-// 11. The index is not fetched on any other page.
+// 11. The half of the token rule the shipped corpus cannot show (F60). `rss` is the only
+// term the chip rows above exercise, and no `+`/`#` drift changes it: dropping `#` from
+// `tokens()` left this whole harness at 36/36 while the unit row failed. The rows could
+// not bite, so this one brings its own document — the real index plus one entry whose terms
+// are `C++` and `C#` — and asks for `c#`. That document's own terms say exactly one of them
+// matches, so exactly one chip is owed; with `#` split out of the rule, `c` matches both and
+// the row reds by name. Served through the page's own request rather than by adding a post
+// to the content collection, so the check stays in the harness and no reader sees it.
+{
+  const FIXTURE = {
+    href: '/fixture/c-sharp',
+    kind: 'article',
+    title: 'C# and C++ in one document',
+    summary: 'Served to this check only, never to a reader.',
+    terms: ['C++', 'C#'],
+    body: '',
+  };
+  const withFixture = { ...index, documents: [...index.documents, FIXTURE] };
+  const servesIndex = (url) => url.pathname === INDEX_PATH;
+  await page.route(servesIndex, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(withFixture),
+    }),
+  );
+
+  const fixtureNav = await navigate(page, `${baseUrl}/search`, {
+    label: 'light /search with the C++/C# fixture',
+  });
+  if (!fixtureNav.ok) {
+    check('a term whose split the rule decides is chipped alone', false, 'did not load');
+  } else {
+    await page.fill(INPUT, 'c#');
+    await page.waitForFunction(
+      (selector) => document.querySelectorAll(`${selector} [role="option"]`).length > 0,
+      LIST,
+      { timeout: 5000 },
+    );
+    const fixtureChips = await page.evaluate(
+      ([listSelector, href]) => {
+        const option = [...document.querySelectorAll(`${listSelector} [role="option"]`)].find(
+          (node) => node.getAttribute('href') === href,
+        );
+        return option === undefined
+          ? null
+          : [...option.querySelectorAll('.search__term')].map((chip) =>
+              (chip.textContent ?? '').trim(),
+            );
+      },
+      [LIST, FIXTURE.href],
+    );
+    check(
+      'a term whose split the rule decides is chipped alone',
+      fixtureChips !== null && fixtureChips.length === 1 && fixtureChips[0] === 'C#',
+      fixtureChips === null
+        ? `the fixture row is not in the list for "c#" (${searchIndex(withFixture, 'c#').total} result(s))`
+        : `${fixtureChips.length} chip(s): ${fixtureChips.join(', ') || 'none'}`,
+    );
+  }
+
+  await page.unroute(servesIndex);
+}
+
+// 12. The index is not fetched on any other page.
 {
   const before = indexResponses.length;
   const other = await navigate(page, `${baseUrl}/blog`, { label: 'light /blog' });
@@ -761,7 +825,7 @@ let firstHref = null;
   }
 }
 
-// 12. Both cues in the dark scheme. Every colour here is a `light-dark()` token, so a ratio
+// 13. Both cues in the dark scheme. Every colour here is a `light-dark()` token, so a ratio
 // measured in one scheme says nothing about the other: the tint is 1.15:1 in light and
 // 1.20:1 in dark, and a border picked for the light value can still vanish in the dark one.
 {
@@ -788,7 +852,7 @@ let firstHref = null;
   await darkContext.close();
 }
 
-// 13. axe over /search with the listbox open, both schemes.
+// 14. axe over /search with the listbox open, both schemes.
 for (const scheme of ['light', 'dark']) {
   const axeContext = await browser.newContext({ colorScheme: scheme });
   const axePage = await axeContext.newPage();
