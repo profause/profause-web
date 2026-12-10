@@ -1,5 +1,6 @@
 // @ts-check
 import { defineConfig } from 'astro/config';
+import mdx from '@astrojs/mdx';
 import tailwindcss from '@tailwindcss/vite';
 import { loadEnv } from 'vite';
 import { parsePublicEnv } from './src/lib/env';
@@ -26,6 +27,9 @@ export default defineConfig({
   // Phase 2 nav links).
   trailingSlash: 'never',
   build: { format: 'directory' },
+  // MDX is the authoring format for articles and projects (docs/ARCHITECTURE.md
+  // §1–§2), so the integration is what lets `src/content/**` carry `.mdx` entries.
+  integrations: [mdx()],
   vite: {
     plugins: [tailwindcss()],
   },

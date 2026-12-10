@@ -1,0 +1,269 @@
+import { describe, expect, it } from 'vitest';
+import {
+  blogFrontmatterSchema,
+  projectFrontmatterSchema,
+  type BlogFrontmatter,
+  type ProjectFrontmatter,
+} from './schemas';
+
+/**
+ * Each rule in `schemas.ts` is pinned from both sides: a valid entry that must be
+ * accepted and the invalid input that must be rejected. A suite that only parses
+ * valid entries reports success while enforcing nothing, so every `describe` below
+ * carries at least one case that must fail, and where the failure is worth
+ * reporting to an author it asserts the field path too.
+ */
+
+const validBlog = {
+  title: 'Reading time is a guess',
+  description: 'Every site invents a words-per-minute number.',
+  publishedAt: '2026-11-18',
+  author: 'profause',
+  tags: ['content-pipeline', 'astro'],
+  category: 'content',
+  draft: false,
+} satisfies Record<string, unknown>;
+
+const validProject = {
+  title: 'Review desk',
+  summary: 'Scheduled ingestion, dedupe and an approval queue.',
+  stack: ['TypeScript', 'Cloud Functions'],
+  startDate: '2026-03-01',
+  featured: true,
+  draft: false,
+} satisfies Record<string, unknown>;
+
+function firstIssuePath(result: { success: boolean; error?: { issues: Array<{ path: PropertyKey[] }> } }) {
+  return result.error?.issues[0]?.path.join('.');
+}
+
+describe('blog frontmatter', () => {
+  it('accepts a complete entry and normalizes the dates', () => {
+    const parsed = blogFrontmatterSchema.parse({ ...validBlog, updatedAt: '2026-11-26' });
+
+    expect(parsed.publishedAt).toBeInstanceOf(Date);
+    expect(parsed.publishedAt.toISOString()).toBe('2026-11-18T00:00:00.000Z');
+    expect(parsed.updatedAt?.toISOString()).toBe('2026-11-26T00:00:00.000Z');
+  });
+
+  it('accepts a date that YAML already parsed into a Date object', () => {
+    // An unquoted `publishedAt: 2026-11-18` reaches the schema as a Date, a quoted
+    // one as a string; both spellings have to work or the schema is a coin flip.
+    const parsed = blogFrontmatterSchema.parse({ ...validBlog, publishedAt: new Date('2026-11-18') });
+
+    expect(parsed.publishedAt.toISOString()).toBe('2026-11-18T00:00:00.000Z');
+  });
+
+  it('rejects a missing title and names the field', () => {
+    const { title: _title, ...withoutTitle } = validBlog;
+    const result = blogFrontmatterSchema.safeParse(withoutTitle);
+
+    expect(result.success).toBe(false);
+    expect(firstIssuePath(result)).toBe('title');
+  });
+
+  it('rejects a whitespace-only title', () => {
+    const result = blogFrontmatterSchema.safeParse({ ...validBlog, title: '   ' });
+
+    expect(result.success).toBe(false);
+    expect(firstIssuePath(result)).toBe('title');
+  });
+
+  it('rejects a missing description', () => {
+    const { description: _description, ...withoutDescription } = validBlog;
+    const result = blogFrontmatterSchema.safeParse(withoutDescription);
+
+    expect(result.success).toBe(false);
+    expect(firstIssuePath(result)).toBe('description');
+  });
+
+  it('enforces the documented 200-character description limit', () => {
+    expect(blogFrontmatterSchema.safeParse({ ...validBlog, description: 'x'.repeat(200) }).success).toBe(
+      true,
+    );
+
+    const result = blogFrontmatterSchema.safeParse({ ...validBlog, description: 'x'.repeat(201) });
+
+    expect(result.success).toBe(false);
+    expect(firstIssuePath(result)).toBe('description');
+  });
+
+  it('rejects a date the author wrote as prose, with an actionable message', () => {
+    const result = blogFrontmatterSchema.safeParse({
+      ...validBlog,
+      publishedAt: 'the eighteenth of November',
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.error?.issues[0]?.message).toBe('expected a date such as 2026-11-18');
+    expect(firstIssuePath(result)).toBe('publishedAt');
+  });
+
+  it('rejects a day that does not exist rather than rolling it forward', () => {
+    // `new Date('2026-02-30')` in V8 normalizes to 2 March, so an ISO-shaped but
+    // impossible date has to be caught by the schema, not silently reinterpreted.
+    const result = blogFrontmatterSchema.safeParse({ ...validBlog, publishedAt: '2026-02-30' });
+
+    expect(result.success).toBe(false);
+    expect(firstIssuePath(result)).toBe('publishedAt');
+  });
+
+  it('rejects a bare number that coercion would have read as an epoch millisecond', () => {
+    const result = blogFrontmatterSchema.safeParse({ ...validBlog, publishedAt: 2026 });
+
+    expect(result.success).toBe(false);
+    expect(firstIssuePath(result)).toBe('publishedAt');
+  });
+
+  it('defaults a missing draft flag to true', () => {
+    // The safe default: an entry that forgets `draft` is not published.
+    const { draft: _draft, ...withoutDraft } = validBlog;
+    const parsed = blogFrontmatterSchema.parse(withoutDraft);
+
+    expect(parsed.draft).toBe(true);
+  });
+
+  it('rejects a quoted draft flag, which YAML leaves as a truthy string', () => {
+    // `draft: "no"` is a String, and a String is truthy — the classic way an
+    // unfinished post goes live.
+    expect(blogFrontmatterSchema.safeParse({ ...validBlog, draft: 'no' }).success).toBe(false);
+    expect(blogFrontmatterSchema.safeParse({ ...validBlog, draft: 'false' }).success).toBe(false);
+  });
+
+  it('rejects a missing category and a missing author', () => {
+    const { category: _category, ...withoutCategory } = validBlog;
+    const { author: _author, ...withoutAuthor } = validBlog;
+
+    expect(firstIssuePath(blogFrontmatterSchema.safeParse(withoutCategory))).toBe('category');
+    expect(firstIssuePath(blogFrontmatterSchema.safeParse(withoutAuthor))).toBe('author');
+  });
+
+  it('rejects an empty tag and a non-string tag', () => {
+    expect(blogFrontmatterSchema.safeParse({ ...validBlog, tags: [''] }).success).toBe(false);
+    expect(blogFrontmatterSchema.safeParse({ ...validBlog, tags: [42] }).success).toBe(false);
+  });
+
+  it('accepts a tag taxonomy term with punctuation instead of slugifying it away', () => {
+    // Taxonomy terms stay as authored; the URL slug is derived later, so `C#` and
+    // `AI & ML` must survive validation unchanged.
+    const parsed = blogFrontmatterSchema.parse({ ...validBlog, tags: ['C#', 'AI & ML'] });
+
+    expect(parsed.tags).toEqual(['C#', 'AI & ML']);
+  });
+
+  it('rejects an updatedAt earlier than publishedAt', () => {
+    const result = blogFrontmatterSchema.safeParse({ ...validBlog, updatedAt: '2026-11-01' });
+
+    expect(result.success).toBe(false);
+    expect(firstIssuePath(result)).toBe('updatedAt');
+  });
+
+  it('accepts an updatedAt on the same day as publishedAt', () => {
+    expect(blogFrontmatterSchema.safeParse({ ...validBlog, updatedAt: '2026-11-18' }).success).toBe(true);
+  });
+
+  it('accepts a site-relative cover image and an absolute http(s) one', () => {
+    expect(blogFrontmatterSchema.safeParse({ ...validBlog, coverImage: '/images/blog/a.webp' }).success).toBe(
+      true,
+    );
+    expect(
+      blogFrontmatterSchema.safeParse({ ...validBlog, coverImage: 'https://cdn.example.com/a.webp' }).success,
+    ).toBe(true);
+  });
+
+  it('rejects a cover image that is not site-relative or http(s)', () => {
+    for (const coverImage of [
+      'images/blog/a.webp', // no leading slash: resolves against the current URL
+      '//cdn.example.com/a.webp', // protocol-relative
+      'javascript:alert(1)',
+      'data:image/png;base64,AAAA',
+      'ftp://cdn.example.com/a.webp',
+    ]) {
+      expect(
+        blogFrontmatterSchema.safeParse({ ...validBlog, coverImage }).success,
+        `expected coverImage ${coverImage} to be rejected`,
+      ).toBe(false);
+    }
+  });
+
+  it('produces the documented output type', () => {
+    const parsed: BlogFrontmatter = blogFrontmatterSchema.parse(validBlog);
+
+    expect(parsed.description).toBe(validBlog.description);
+  });
+});
+
+describe('project frontmatter', () => {
+  it('accepts a complete entry', () => {
+    const parsed = projectFrontmatterSchema.parse({ ...validProject, endDate: '2026-06-30' });
+
+    expect(parsed.startDate.toISOString()).toBe('2026-03-01T00:00:00.000Z');
+    expect(parsed.endDate?.toISOString()).toBe('2026-06-30T00:00:00.000Z');
+  });
+
+  it('defaults featured to false and draft to true', () => {
+    const { featured: _featured, draft: _draft, ...minimum } = validProject;
+    const parsed = projectFrontmatterSchema.parse(minimum);
+
+    expect(parsed.featured).toBe(false);
+    expect(parsed.draft).toBe(true);
+  });
+
+  it('rejects a missing summary, stack or startDate', () => {
+    const { summary: _summary, ...withoutSummary } = validProject;
+    const { stack: _stack, ...withoutStack } = validProject;
+    const { startDate: _startDate, ...withoutStartDate } = validProject;
+
+    expect(firstIssuePath(projectFrontmatterSchema.safeParse(withoutSummary))).toBe('summary');
+    expect(firstIssuePath(projectFrontmatterSchema.safeParse(withoutStack))).toBe('stack');
+    expect(firstIssuePath(projectFrontmatterSchema.safeParse(withoutStartDate))).toBe('startDate');
+  });
+
+  it('rejects a non-string stack entry', () => {
+    expect(projectFrontmatterSchema.safeParse({ ...validProject, stack: ['Astro', 7] }).success).toBe(false);
+  });
+
+  it('rejects a quoted featured flag', () => {
+    expect(projectFrontmatterSchema.safeParse({ ...validProject, featured: 'yes' }).success).toBe(false);
+  });
+
+  it('accepts http(s) repository and live URLs and rejects every other scheme', () => {
+    expect(
+      projectFrontmatterSchema.safeParse({
+        ...validProject,
+        repoUrl: 'https://github.com/example/repo',
+        liveUrl: 'http://example.com',
+      }).success,
+    ).toBe(true);
+
+    for (const [field, value] of [
+      ['repoUrl', 'javascript:alert(1)'],
+      ['repoUrl', 'git://github.com/example/repo.git'],
+      ['repoUrl', 'github.com/example/repo'],
+      ['liveUrl', 'ftp://example.com'],
+      ['liveUrl', 'data:text/html,hello'],
+    ] as const) {
+      expect(
+        projectFrontmatterSchema.safeParse({ ...validProject, [field]: value }).success,
+        `expected ${field} ${value} to be rejected`,
+      ).toBe(false);
+    }
+  });
+
+  it('rejects an endDate earlier than startDate', () => {
+    const result = projectFrontmatterSchema.safeParse({ ...validProject, endDate: '2026-02-28' });
+
+    expect(result.success).toBe(false);
+    expect(firstIssuePath(result)).toBe('endDate');
+  });
+
+  it('accepts an endDate on the same day as startDate', () => {
+    expect(projectFrontmatterSchema.safeParse({ ...validProject, endDate: '2026-03-01' }).success).toBe(true);
+  });
+
+  it('produces the documented output type', () => {
+    const parsed: ProjectFrontmatter = projectFrontmatterSchema.parse(validProject);
+
+    expect(parsed.stack).toEqual(validProject.stack);
+  });
+});

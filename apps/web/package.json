@@ -12,6 +12,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@astrojs/mdx": "8.2.0",
     "@profause-web/shared": "*",
     "@tailwindcss/vite": "4.3.5",
     "astro": "7.5.0",
