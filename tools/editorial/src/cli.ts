@@ -425,6 +425,9 @@ Commands:
   cover <id> <file>               upload png/jpeg/gif/webp/avif (max 5 MB) and record its URL
   sources list | enable <id> | disable <id> | add --name <name> --feed-url <url> --category <c>
 
+From the repository root: npm run editorial -- <command> [options]. That double dash is not optional:
+without it npm reads a flag such as --status itself and passes the rest as positionals.
+
 Targets: both FIRESTORE_EMULATOR_HOST and FIREBASE_STORAGE_EMULATOR_HOST with a demo- project,
 or FIREBASE_SERVICE_ACCOUNT_JSON. The operator is EDITORIAL_OPERATOR="name <email>".
 Every state change appends a ReviewEvent; nothing updates or deletes one.`;
