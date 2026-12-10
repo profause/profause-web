@@ -7,6 +7,11 @@
  * than trusted — and it exists separately from `build.mjs` so the gate's main file gains
  * an import and a call and nothing else.
  *
+ * Running this file directly does nothing: it exports `keystaticChecks(distDir)` and has
+ * no entry point, so `node scripts/verify/keystatic.mjs` prints nothing and exits 0. The
+ * runner is `build.mjs`; to probe the assertions, import the function and pass it a
+ * `dist/` rather than reading that silence as a pass.
+ *
  * Three assertions, each about a different way the editor could leak:
  *
  * 1. **No `dist/keystatic` route.** An emitted admin page is the failure; the route does
