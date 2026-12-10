@@ -30,12 +30,12 @@ function walk(dir, predicate = () => true) {
   return found;
 }
 
-const pages = walk(distDir, (name) => name.endsWith('.html'));
+const pages = walk(distDir, (name) => /\.html$/i.test(name));
 const urls = new Map();
 for (const page of pages) {
   const html = readFileSync(page, 'utf8');
   const route = `/${relative(distDir, page)
-    .replace(/index\.html$/, '')
+    .replace(/index\.html$/i, '')
     .replace(/\/$/, '')}`;
   urls.set(route === '/' ? '/' : route, {
     canonical: /<link rel="canonical" href="([^"]+)"/.exec(html)?.[1],

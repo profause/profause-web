@@ -21,7 +21,7 @@ function htmlFiles(dir) {
     const path = join(dir, entry);
     if (statSync(path).isDirectory()) {
       found.push(...htmlFiles(path));
-    } else if (entry.endsWith('.html')) {
+    } else if (/\.html$/i.test(entry)) {
       found.push(path);
     }
   }
