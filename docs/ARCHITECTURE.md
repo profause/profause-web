@@ -132,6 +132,8 @@ title, summary, stack[], repoUrl?, liveUrl?, startDate, endDate?, featured, draf
 
 Four documented narrowings inside that shape, approved 2026-12-10. They constrain values, never a field's type or presence: `coverImage` is a site-relative path (`/…`, not `//…`) or an absolute `http(s)` URL; `repoUrl` and `liveUrl` are `http(s)` only, like every other URL field in this section; `updatedAt` must not precede `publishedAt`, and `endDate` must not precede `startDate` (equality is allowed); `featured` defaults to `false` and `draft` to `true`, so an entry that omits a flag is unpublished and un-promoted. A date that does not exist on the calendar (`2026-02-30`) is an author error in every form the schema accepts, never a date that silently moves to another day.
 
+Blog `category` is a free string by design and is **not** the `NewsCategory` union: that union is a classifier's label set attached to untrusted feed items, and tying editorial sections to it would couple the blog to the ingestion taxonomy. Category pages are derived from the terms the entries actually use, and the terms in use are listed in `docs/CONTENT.md`.
+
 Invariants enforced in schemas and rules:
 
 1. `canonicalUrl` is unique across the collection; a duplicate feed URL never creates a second document.
