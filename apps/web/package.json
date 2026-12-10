@@ -9,7 +9,8 @@
     "build": "astro build",
     "preview": "astro preview",
     "check": "astro check",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:rules": "vitest run --config vitest.rules.config.ts"
   },
   "dependencies": {
     "@profause-web/shared": "*",
@@ -21,6 +22,7 @@
   },
   "devDependencies": {
     "@astrojs/check": "0.9.12",
+    "@firebase/rules-unit-testing": "6.0.0",
     "typescript": "6.0.3",
     "vitest": "5.1.2"
   }

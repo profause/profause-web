@@ -1,6 +1,12 @@
 {
   "extends": ["astro/tsconfigs/strictest", "../../tsconfig.base.json"],
-  "include": [".astro/types.d.ts", "src/**/*", "vitest.config.ts"],
+  "include": [
+    ".astro/types.d.ts",
+    "src/**/*",
+    "tests/**/*",
+    "vitest.config.ts",
+    "vitest.rules.config.ts"
+  ],
   "exclude": ["dist", "node_modules"],
   "compilerOptions": {
     "types": ["astro/client"],
