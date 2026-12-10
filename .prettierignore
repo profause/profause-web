@@ -11,6 +11,3 @@ package-lock.json
 docs/
 PLAN.md
 AGENTS.md
-
-# Astro components need prettier-plugin-astro, which is not an approved dependency yet.
-*.astro

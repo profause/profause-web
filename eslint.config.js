@@ -1,7 +1,11 @@
 import js from '@eslint/js';
+import astro from 'eslint-plugin-astro';
 import tseslint from 'typescript-eslint';
 
 const TS_FILES = ['**/*.ts', '**/*.mts', '**/*.cts'];
+// Astro frontmatter is TypeScript parsed by astro-eslint-parser, so the TS rules
+// apply to `.astro` files too; the plugin's flat config (spread last) supplies the parser.
+const TS_OR_ASTRO_FILES = [...TS_FILES, '**/*.astro'];
 const JS_FILES = ['**/*.js', '**/*.mjs', '**/*.cjs'];
 
 export default [
@@ -13,7 +17,6 @@ export default [
       '**/.astro/**',
       '**/.cache/**',
       '**/coverage/**',
-      '**/*.astro',
     ],
   },
   {
@@ -32,9 +35,9 @@ export default [
       },
     },
   },
-  ...tseslint.configs.recommended.map((config) => ({ ...config, files: TS_FILES })),
+  ...tseslint.configs.recommended.map((config) => ({ ...config, files: TS_OR_ASTRO_FILES })),
   {
-    files: TS_FILES,
+    files: TS_OR_ASTRO_FILES,
     rules: {
       '@typescript-eslint/no-explicit-any': 'error',
       '@typescript-eslint/consistent-type-imports': 'error',
@@ -44,4 +47,5 @@ export default [
       ],
     },
   },
+  ...astro.configs['flat/recommended'],
 ];
