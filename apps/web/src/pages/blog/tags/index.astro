@@ -1,0 +1,65 @@
+---
+/**
+ * Taxonomy index (P3-02): every tag the published entries use, and every category.
+ *
+ * The terms come from the entries themselves (`blogTags`/`blogCategories` exclude
+ * drafts), so a new category needs no code change and a typo'd tag appears as its own
+ * row instead of vanishing into an "other" bucket. Hrefs come from `lib/blog-urls`, so
+ * the tag page URL is built in one place.
+ */
+import { getCollection } from 'astro:content';
+import BaseLayout from '../../../layouts/BaseLayout.astro';
+import { categoryHref, tagHref } from '../../../lib/blog-urls';
+import { blogCategories, blogTags } from '../../../lib/content';
+
+const entries = await getCollection('blog');
+const tags = blogTags(entries);
+const categories = blogCategories(entries);
+const countLabel = (count: number) => `${count} ${count === 1 ? 'article' : 'articles'}`;
+---
+
+<BaseLayout
+  title="Tags and categories"
+  description="Every tag and category used on the blog, with the number of articles filed under each."
+>
+  <h1 class="text-3xl font-semibold tracking-tight sm:text-4xl">Tags and categories</h1>
+  <p class="text-ink-muted mt-4 max-w-prose text-lg">
+    Built from the articles themselves: if a term is here, something is filed under it.
+  </p>
+
+  <h2 id="tags-heading" class="mt-12 text-xl font-semibold tracking-tight">
+    Tags
+  </h2>
+  {tags.length === 0 ? (
+    <p class="text-ink-muted mt-4 max-w-prose text-sm">No tags in use yet.</p>
+  ) : (
+    <ul class="mt-4 max-w-prose list-none space-y-2 p-0" aria-labelledby="tags-heading">
+      {tags.map((term) => (
+        <li class="flex flex-wrap items-baseline gap-2">
+          <a href={tagHref(term.slug)} class="no-underline hover:underline">
+            {term.term}
+          </a>
+          <span class="text-ink-muted text-sm">{countLabel(term.count)}</span>
+        </li>
+      ))}
+    </ul>
+  )}
+
+  <h2 id="categories-heading" class="mt-12 text-xl font-semibold tracking-tight">
+    Categories
+  </h2>
+  {categories.length === 0 ? (
+    <p class="text-ink-muted mt-4 max-w-prose text-sm">No categories in use yet.</p>
+  ) : (
+    <ul class="mt-4 max-w-prose list-none space-y-2 p-0" aria-labelledby="categories-heading">
+      {categories.map((term) => (
+        <li class="flex flex-wrap items-baseline gap-2">
+          <a href={categoryHref(term.slug)} class="no-underline hover:underline">
+            {term.term}
+          </a>
+          <span class="text-ink-muted text-sm">{countLabel(term.count)}</span>
+        </li>
+      ))}
+    </ul>
+  )}
+</BaseLayout>

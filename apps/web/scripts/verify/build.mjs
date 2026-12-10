@@ -90,13 +90,16 @@ for (const [collection, route] of Object.entries(PAGES)) {
   const missing = published
     .filter((entry) => !builtIds.includes(entry.id))
     .map((entry) => `${collection}/${entry.id}`);
+  const present = published.filter((entry) => builtIds.includes(entry.id)).map((entry) => entry.id);
 
   check(
     `${collection}: every published entry has a page (${published.length})`,
     published.length > 0 && missing.length === 0,
+    // The count and the detail describe the same set: naming every built id, drafts
+    // included if the filter leaked, made "(3)" sit above a list of four.
     missing.length > 0
       ? `missing: ${missing.join(', ')}`
-      : `built: ${builtIds.join(', ') || 'none'}`,
+      : `with a page: ${present.join(', ') || 'none'}`,
   );
   const draftPages = drafts.filter((entry) => builtIds.includes(entry.id));
   check(
@@ -120,9 +123,18 @@ for (const [collection, route] of Object.entries(PAGES)) {
 }
 
 // 3. TOC anchors resolve.
-const articlePages = builtPages.filter(
-  (page) => page.startsWith('blog/') && page !== 'blog/index.html',
-);
+// Only a blog entry page is an article: `blog/tags/<term>`, `blog/categories/<term>`
+// and `blog/page/<n>` also live under `blog/`, and holding them to an article's TOC,
+// date and JSON-LD made every new listing route fail a check it was never about.
+// Reserved listing prefixes are not article ids, and an id may itself be nested
+// (`blog/2026/x`), so the test is by prefix rather than by one path segment.
+const NON_ARTICLE_ROUTES = ['blog/tags/', 'blog/categories/', 'blog/page/'];
+const isArticlePage = (page) =>
+  page.startsWith('blog/') &&
+  page.endsWith('/index.html') &&
+  page !== 'blog/index.html' &&
+  !NON_ARTICLE_ROUTES.some((prefix) => page.startsWith(prefix));
+const articlePages = builtPages.filter(isArticlePage);
 let tocLinksChecked = 0;
 for (const page of articlePages) {
   const html = indexHtml.get(page) ?? '';
@@ -286,6 +298,48 @@ for (const page of articlePages) {
     );
   }
 }
+
+// 6. Structural routes (P3-02). These are not derived from entries — a tag page exists
+// because a term does, and `/blog/page/2` exists because the listing needs a second
+// page — so the render gate, which judges entry↔page fidelity, cannot see them.
+const publishedBlog = readEntries('blog').filter((entry) => !entry.draft);
+check('blog/tags/index.html exists (taxonomy index)', builtPages.includes('blog/tags/index.html'));
+const tagPages = builtPages.filter(
+  (page) => page.startsWith('blog/tags/') && page !== 'blog/tags/index.html',
+);
+check(
+  `at least one tag page was generated (${tagPages.length})`,
+  tagPages.length > 0,
+  tagPages.join(', ') || 'none',
+);
+const categoryPages = builtPages.filter((page) => page.startsWith('blog/categories/'));
+check(
+  `at least one category page was generated (${categoryPages.length})`,
+  categoryPages.length > 0,
+  categoryPages.join(', ') || 'none',
+);
+// Page 2 must exist exactly when the listing does not fit on page 1. The expectation
+// is read from the built index — how many published ids it links — rather than from a
+// copy of the page size: my first version mirrored `BLOG_PAGE_SIZE` as a second
+// constant, and the control showed it passing while disagreeing with the site, because
+// a small page size made both sides say "no page 2" when one was needed.
+const page1Html = indexHtml.get('blog/index.html') ?? '';
+const listedOnPage1 = publishedBlog.filter((entry) =>
+  page1Html.includes(`href="/blog/${entry.id}"`),
+).length;
+const hasPage2 = builtPages.includes('blog/page/2/index.html');
+const needsPage2 = publishedBlog.length > listedOnPage1;
+check(
+  `page 1 lists published articles (${listedOnPage1} of ${publishedBlog.length})`,
+  listedOnPage1 > 0,
+  listedOnPage1 === 0 ? 'the listing links no article' : '',
+);
+check(
+  needsPage2
+    ? `blog/page/2 exists (${publishedBlog.length} published, ${listedOnPage1} on page 1)`
+    : `blog/page/2 is absent (${publishedBlog.length} published, all on page 1)`,
+  needsPage2 === hasPage2,
+);
 
 console.log(
   failures === 0

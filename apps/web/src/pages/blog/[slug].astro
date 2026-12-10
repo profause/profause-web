@@ -17,7 +17,8 @@ import type { GetStaticPaths } from 'astro';
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import Prose from '../../components/Prose.astro';
 import { formatDate, toDateAttribute } from '../../lib/format';
-import { publishedPosts, readingTime } from '../../lib/content';
+import { categoryHref, tagHref } from '../../lib/blog-urls';
+import { publishedPosts, readingTime, termSlug } from '../../lib/content';
 import { articleJsonLd } from '../../lib/seo';
 
 export const getStaticPaths = (async () => {
@@ -63,11 +64,19 @@ const reading = readingTime(entry);
         <span>{reading.label}</span>
       </p>
       <p class="text-ink-muted mt-2 flex flex-wrap items-center gap-2 text-xs">
-        <span>{entry.data.category}</span>
+        <a href={categoryHref(termSlug(entry.data.category))} class="no-underline hover:underline">
+          {entry.data.category}
+        </a>
         {entry.data.tags.length > 0 && (
           <>
             <span aria-hidden="true">·</span>
-            <span>{entry.data.tags.join(', ')}</span>
+            <span class="flex flex-wrap items-center gap-2">
+              {entry.data.tags.map((tag) => (
+                <a href={tagHref(termSlug(tag))} class="no-underline hover:underline">
+                  {tag}
+                </a>
+              ))}
+            </span>
           </>
         )}
       </p>

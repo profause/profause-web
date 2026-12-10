@@ -8,10 +8,15 @@
  */
 import { getCollection } from 'astro:content';
 import ArticleCard from '../../components/ArticleCard.astro';
-import { publishedPosts } from '../../lib/content';
 import BaseLayout from '../../layouts/BaseLayout.astro';
+import { BLOG_PAGE_SIZE, TAXONOMY_HREF } from '../../lib/blog-urls';
+import { paginationHref, publishedPosts } from '../../lib/content';
 
-const articles = publishedPosts(await getCollection('blog'));
+const posts = publishedPosts(await getCollection('blog'));
+// Page 1 of the listing; `/blog/page/2` carries the rest, and only exists when there
+// is a rest to carry.
+const articles = posts.slice(0, BLOG_PAGE_SIZE);
+const hasOlder = posts.length > BLOG_PAGE_SIZE;
 ---
 
 <BaseLayout
@@ -40,4 +45,15 @@ const articles = publishedPosts(await getCollection('blog'));
       ))}
     </div>
   )}
+
+  <nav class="mt-10 flex items-baseline gap-6 text-sm" aria-label="Pagination">
+    <a href={TAXONOMY_HREF} class="no-underline hover:underline">
+      Tags and categories
+    </a>
+    {hasOlder && (
+      <a href={paginationHref('/blog', 2)} class="no-underline hover:underline">
+        Older posts →
+      </a>
+    )}
+  </nav>
 </BaseLayout>

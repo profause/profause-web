@@ -1,0 +1,66 @@
+---
+/**
+ * Tag page (P3-02): the published articles carrying one tag.
+ *
+ * The term list comes from `blogTags(await getCollection('blog'))`, which excludes
+ * drafts itself, so this page never pre-filters. The article list is built from
+ * `publishedPosts` and matched on `termSlug`, because `postsWithTag` does not keep the
+ * entry type yet (P3-02 T1): once it is generic this predicate is deleted and the
+ * `ArticleCard` below is unchanged.
+ */
+import { getCollection } from 'astro:content';
+import type { GetStaticPaths } from 'astro';
+import ArticleCard from '../../../components/ArticleCard.astro';
+import BaseLayout from '../../../layouts/BaseLayout.astro';
+import { TAXONOMY_HREF } from '../../../lib/blog-urls';
+import { blogTags, publishedPosts, termSlug } from '../../../lib/content';
+
+export const getStaticPaths = (async () => {
+  const entries = await getCollection('blog');
+  const posts = publishedPosts(entries);
+
+  return blogTags(entries).map((term) => ({
+    params: { tag: term.slug },
+    props: {
+      term,
+      posts: posts.filter((entry) => entry.data.tags.some((tag) => termSlug(tag) === term.slug)),
+    },
+  }));
+}) satisfies GetStaticPaths;
+
+const { term, posts } = Astro.props;
+---
+
+<BaseLayout
+  title={`Articles tagged ${term.term}`}
+  description={`${posts.length} ${posts.length === 1 ? 'article' : 'articles'} tagged ${term.term}.`}
+>
+  <p class="text-ink-muted text-sm">
+    <a href={TAXONOMY_HREF} class="no-underline hover:underline">
+      All tags and categories
+    </a>
+  </p>
+  <h1 class="mt-4 text-3xl font-semibold tracking-tight sm:text-4xl">Tagged {term.term}</h1>
+  <p class="text-ink-muted mt-4 max-w-prose text-lg">
+    {posts.length}
+    {posts.length === 1 ? ' article' : ' articles'}
+  </p>
+
+  {posts.length === 0 ? (
+    <p class="text-ink-muted mt-10 max-w-prose">No published articles carry this tag yet.</p>
+  ) : (
+    <div class="mt-8 max-w-prose">
+      {posts.map((entry) => (
+        <ArticleCard
+          title={entry.data.title}
+          description={entry.data.description}
+          href={`/blog/${entry.id}`}
+          publishedAt={entry.data.publishedAt}
+          category={entry.data.category}
+          tags={entry.data.tags}
+          headingLevel={2}
+        />
+      ))}
+    </div>
+  )}
+</BaseLayout>
