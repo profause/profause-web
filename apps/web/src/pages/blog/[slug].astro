@@ -11,22 +11,54 @@
  * Reading time comes from `src/lib/content/**` (P3-02), which owns the words-per-minute
  * constants and the code-block weighting, and is the same function the index card would
  * call — so a badge and a header cannot print different numbers for one article.
+ *
+ * The footer's two lists are computed here, once per route: `adjacentPosts` for the
+ * older/newer pair and `relatedPosts` for affinity. The direction entries are removed
+ * from the related list before it is handed on, so no article is linked twice from one
+ * page — `scripts/verify/build.mjs` counts exactly that.
  */
 import { getCollection, render } from 'astro:content';
 import type { GetStaticPaths } from 'astro';
+import ArticleFooter from '../../components/ArticleFooter.astro';
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import Prose from '../../components/Prose.astro';
 import { formatDate, toDateAttribute } from '../../lib/format';
 import { categoryHref, tagHref } from '../../lib/blog-urls';
-import { publishedPosts, readingTime, termSlug } from '../../lib/content';
+import {
+  adjacentPosts,
+  publishedPosts,
+  readingTime,
+  relatedPosts,
+  termSlug,
+} from '../../lib/content';
 import { articleJsonLd } from '../../lib/seo';
 
 export const getStaticPaths = (async () => {
   const articles = publishedPosts(await getCollection('blog'));
-  return articles.map((entry) => ({ params: { slug: entry.id }, props: { entry } }));
+
+  return articles.map((entry) => {
+    const { previous, next } = adjacentPosts(entry, articles);
+    const adjacentIds = new Set([previous?.id, next?.id].filter((id) => id !== undefined));
+
+    return {
+      params: { slug: entry.id },
+      props: {
+        entry,
+        previous,
+        next,
+        // Filtered after the limit rather than before it: `limit` is how many related
+        // articles to look for, and a footer that asked for 3 and rendered 1 because
+        // the other two happened to be the direction entries would be a worse answer
+        // than one that looks again.
+        related: relatedPosts(entry, articles, { limit: 4 }).filter(
+          (candidate) => !adjacentIds.has(candidate.id),
+        ),
+      },
+    };
+  });
 }) satisfies GetStaticPaths;
 
-const { entry } = Astro.props;
+const { entry, previous, next, related } = Astro.props;
 const { Content, headings } = await render(entry);
 const toc = headings.filter((heading) => heading.depth === 2 || heading.depth === 3);
 
@@ -111,5 +143,7 @@ const reading = readingTime(entry);
         ← All articles
       </a>
     </p>
+
+    <ArticleFooter previous={previous} next={next} related={related} />
   </article>
 </BaseLayout>

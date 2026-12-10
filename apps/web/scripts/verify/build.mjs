@@ -432,6 +432,40 @@ termPageChecks({
   noun: 'published',
 });
 
+// 8. Article footers (P2-06). `getStaticPaths` hands `relatedPosts`' list to the footer
+// with the older/newer pair removed, so one article is linked once per page. Dropping
+// that subtraction is silent in the markup — the reader sees the same title twice — and
+// nothing in the source says which list a link came from, so the observable is the link
+// multiset: no article page links any article twice, links itself, or (when the
+// collection has a second article) links nothing at all.
+const articleLinks = new Map(articlePages.map((page) => [page, linkedArticles(page)]));
+const duplicatedLinks = [];
+const selfLinks = [];
+for (const [page, ids] of articleLinks) {
+  const seen = new Set();
+  const repeated = new Set();
+  for (const id of ids) {
+    if (seen.has(id)) repeated.add(id);
+    seen.add(id);
+  }
+  if (repeated.size > 0) duplicatedLinks.push(`${page} → ${[...repeated].join(', ')}`);
+
+  const ownId = page.slice('blog/'.length).replace(/\/index\.html$/, '');
+  if (seen.has(ownId)) selfLinks.push(`${page} → ${ownId}`);
+}
+check(
+  `no article page links the same article twice (${articlePages.length} pages)`,
+  duplicatedLinks.length === 0,
+  duplicatedLinks.join('; '),
+);
+check('no article page links itself', selfLinks.length === 0, selfLinks.join('; '));
+const barrenFooters = articlePages.filter((page) => articleLinks.get(page).length === 0);
+check(
+  `every article page links another article (${articlePages.length} pages)`,
+  articlePages.length < 2 || barrenFooters.length === 0,
+  articlePages.length < 2 ? 'one article on disk: nothing to link' : barrenFooters.join(', '),
+);
+
 console.log(
   failures === 0
     ? '\nall built-output checks passed'
