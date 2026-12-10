@@ -23,7 +23,7 @@
  * `getStaticPaths`, check 1 fails and names the page that should not exist.
  */
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { keystaticChecks } from './keystatic.mjs';
 import { scriptScopeChecks } from './script-scope.mjs';
 
@@ -106,6 +106,18 @@ const PAGES = {
   blog: 'blog',
   projects: 'projects',
 };
+
+// F31: run from the wrong directory, the first `walk` throws `ENOENT` and the process
+// exits 1 with no verdict line at all — the same exit code a failed assertion gives, so a
+// control run from `apps/web` reads as "the control bit" when in fact the harness never
+// found the artefact. One named FAIL, then stop: nothing below can be measured without
+// `dist/`, and a later exit 1 stays readable.
+const distExists = existsSync(distDir);
+check('the artefact directory exists', distExists, resolve(distDir));
+if (!distExists) {
+  process.exit(1);
+}
+
 const builtPages = walk(distDir, (name) => name === 'index.html' || name === '404.html').map(
   (path) => relative(distDir, path),
 );
@@ -553,6 +565,30 @@ check(
   forbidden.length === 0,
   forbidden.map((path) => path).join(', '),
 );
+
+// The other direction, which the loop above cannot see: that loop walks the pages and asks
+// about each page's sitemap entry, so a listed URL that no page serves is green there.
+// Appending a `<loc>` for a route the build never emitted stayed green before this
+// assertion existed (F30).
+// `sitemap-index.xml` lists the child sitemap it points at, which is a file, not a page, so
+// the assertion is over the URLs that are meant to be pages: every sitemap path that is not
+// itself one of the emitted sitemap files.
+const sitemapFilePaths = new Set(sitemapFiles.map((file) => `/${relative(distDir, file)}`));
+const pageSitemapPaths = sitemapPaths.filter((path) => !sitemapFilePaths.has(path));
+const unserved = pageSitemapPaths.filter((path) => !pageRoutes.includes(path));
+check(
+  'every sitemap path is a page the build emitted',
+  unserved.length === 0,
+  unserved.length === 0
+    ? `${pageSitemapPaths.length} paths`
+    : `no page serves ${unserved.join(', ')}`,
+);
+
+// What neither direction can see, and what would: a route that stops being emitted *and*
+// stops being listed leaves no artefact to compare against, so this pair cannot notice it
+// and a green `verify` must not be read as "every route still exists". `check:browser`'s
+// link sweep is the half that can — it follows the `href`s the site publishes and fails on
+// one that does not answer 200 — but only while something still links to the route.
 
 // 13. The search index endpoint (P3-06). This file is invisible to every other check
 // here, which is why it needs its own: the page walk above looks for `index.html`,

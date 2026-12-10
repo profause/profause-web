@@ -14,7 +14,8 @@
  * The three states are distinct by contract:
  *   - empty query: nothing at all — no list, no message, no text in the live region;
  *   - no matches: a message, in the live region, naming the query;
- *   - results: a listbox of options, each showing title, summary and kind.
+ *   - results: a listbox of options, each showing title, summary, kind and — when the
+ *     match came from one — the terms the query hit, as chips.
  *
  * Accessibility notes that are load-bearing rather than decorative:
  *   - `aria-activedescendant` on the input, not focus, moves through the options: the
@@ -114,20 +115,38 @@
     display: none;
   }
 
-  .search__option {
+  /* The option rows and everything inside them are built by the island, so they carry no
+     scope attribute and Astro's scoped selectors never matched them: measured on the built
+     page, an option computed `display: inline`, `padding: 0`, and the active row had a
+     transparent background, so nothing marked which result Enter would open (F41). They
+     are `:global()` for that reason, and all eight rules across the seven names are
+     bounded to `.search__list`, so a class of the same name elsewhere on the page stays
+     unstyled: the scoped ancestor still carries the component's attribute, so the bound is
+     real rather than decorative — a stray `.search__option` appended to the body measures
+     `display: block`, not `grid`. */
+  .search__list :global(.search__option) {
     display: grid;
     gap: 0.125rem;
     padding: 0.5rem 0.625rem;
     color: var(--app-ink);
     text-decoration: none;
+    /* On every row, transparent, so the active row's accent border moves no text (F42). */
+    border-left: 2px solid transparent;
     border-radius: var(--app-radius-sm);
   }
 
-  .search__option[aria-selected='true'] {
+  /* Two cues, because the tint is not one on its own: `--app-accent-subtle` measures 1.15:1
+     against the list's own `--app-canvas` in light and 1.20:1 in dark, and WCAG 1.4.11 asks
+     3:1 for the state of a UI component. The border carries it — `--app-accent` is 6.70:1 on
+     canvas and 5.82:1 on the tint — and the tint stays as the quieter second cue (F42). A
+     row that only asserted "differs from the others" passed at 1.15:1, which is why the
+     browser row now computes the ratio. */
+  .search__list :global(.search__option[aria-selected='true']) {
     background-color: var(--app-accent-subtle);
+    border-left-color: var(--app-accent);
   }
 
-  .search__kind {
+  .search__list :global(.search__kind) {
     font-size: 0.75rem;
     font-weight: 600;
     letter-spacing: 0.06em;
@@ -135,13 +154,53 @@
     text-transform: uppercase;
   }
 
-  .search__title {
+  .search__list :global(.search__title) {
     font-weight: 600;
   }
 
-  .search__summary {
+  .search__list :global(.search__summary) {
     font-size: 0.875rem;
     color: var(--app-ink-muted);
+  }
+
+  /* The chips for the terms the query matched (F38). They are text, not controls: an
+     interactive element inside a `role="option"` is announced as nothing, and the row
+     already navigates. */
+  .search__list :global(.search__terms) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    margin-top: 0.125rem;
+  }
+
+  /* The pill's fill is the same tint the active row uses, so on that row it measured
+     1.00:1 against its own background and the chip became bare text precisely on the row
+     the visitor is about to open (F43). The border is the boundary: `--app-accent` is
+     6.70:1 against the canvas an idle row sits on and 5.82:1 against the tint of an active
+     one. `--app-border` would have been an existence-only border at 1.22:1, which is the
+     defect this row exists to catch rather than a fix for it. */
+  .search__list :global(.search__term) {
+    padding: 0.0625rem 0.375rem;
+    font-size: 0.75rem;
+    color: var(--app-ink);
+    background-color: var(--app-accent-subtle);
+    border: 1px solid var(--app-accent);
+    border-radius: 999px;
+  }
+
+  /* Feeds the option's accessible name — "Matched terms: rss" — without adding a visible
+     line to every row. Clipped rather than `display: none`, which would remove it from
+     the name too. */
+  .search__list :global(.search__terms-label) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
   }
 
   .search__status {
@@ -153,6 +212,8 @@
 
 <script>
   import { searchIndex, type SearchIndex, type SearchResult } from '../lib/content/search';
+  import { resultCountLabel } from '../lib/search-label';
+  import { matchedTerms } from '../lib/search-terms';
 
   /** Where the build wrote the index. One fetch per page, and only on this page. */
   const INDEX_URL = '/search-index.json';
@@ -240,7 +301,7 @@
       input.setAttribute('aria-expanded', 'true');
     };
 
-    const optionNode = (entry: SearchResult, index: number): HTMLLIElement => {
+    const optionNode = (entry: SearchResult, index: number, query: string): HTMLLIElement => {
       const item = document.createElement('li');
       // The wrapper is presentational so the listbox owns the options directly.
       item.setAttribute('role', 'presentation');
@@ -269,32 +330,41 @@
       summary.textContent = entry.summary;
 
       link.append(kind, title, summary);
+
+      // Why this row is here, when the match came from a term rather than from the title
+      // or summary (F38). Display only: `searchIndex` decided the result, and this shows
+      // which of the document's own terms the query hit. A row whose match was in the body
+      // shows no chips, because no term matched.
+      const matched = matchedTerms(entry.terms, query);
+      if (matched.length > 0) {
+        const terms = document.createElement('span');
+        terms.className = 'search__terms';
+
+        // Read as part of the option's name, so "… the feed rss" becomes "… the feed,
+        // matched terms: rss" instead of a stray word at the end of a sentence.
+        const label = document.createElement('span');
+        label.className = 'search__terms-label';
+        label.textContent = 'Matched terms: ';
+
+        const chips = matched.map((term) => {
+          const chip = document.createElement('span');
+          chip.className = 'search__term';
+          chip.textContent = term;
+          return chip;
+        });
+
+        terms.append(label, ...chips);
+        link.append(terms);
+      }
+
       item.append(link);
       return item;
     };
 
-    const render = (documents: readonly SearchResult[]): void => {
-      list.replaceChildren(...documents.map((entry, index) => optionNode(entry, index)));
+    const render = (documents: readonly SearchResult[], query = ''): void => {
+      list.replaceChildren(...documents.map((entry, index) => optionNode(entry, index, query)));
       active = -1;
       input.removeAttribute('aria-activedescendant');
-    };
-
-    // The announcement carries the true number of matches, and says how many are shown
-    // when the limit binds (F28): `searchIndex` returns `{ results, total }`, so the count
-    // does not have to be inferred from the rendered page — the two differ exactly when a
-    // query matches more than `MAX_RESULTS`, which is the first-keystroke case. The
-    // comparison is `>` and not `>=`: a query matching exactly `MAX_RESULTS` is fully
-    // shown, so it must not be labelled "showing 8".
-    //
-    // The "showing M" branch cannot run against today's content — five documents and a
-    // limit of eight — so it is here deliberately and it starts running when more than
-    // eight documents match one query. Its rows are a unit test of this label rather than
-    // a browser assertion, because a browser row for it could only pass vacuously on the
-    // fixtures that exist.
-    const countLabel = (total: number, shown: number, query: string): string => {
-      const matches = `${total} ${total === 1 ? 'match' : 'matches'}`;
-
-      return total > shown ? `${matches}, showing ${shown}` : `${matches} for “${query}”`;
     };
 
     const search = async (): Promise<void> => {
@@ -336,10 +406,15 @@
         return;
       }
 
-      render(results);
+      render(results, query);
       open();
       root.dataset.searchState = 'results';
-      setStatus(countLabel(response.total, results.length, query), false);
+      // The count is a pure function with its own rows (`src/lib/search-label.ts`): it
+      // announces the true total, says how many are shown when the limit binds, and does
+      // not repeat the query — a count that carries the query changes text on every
+      // keystroke even when the answer has not moved. The binding branch cannot run on
+      // today's content, which is why it is held by unit rows rather than by this page.
+      setStatus(resultCountLabel(response.total, results.length), false);
     };
 
     input.addEventListener('input', () => {

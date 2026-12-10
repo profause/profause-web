@@ -19,10 +19,53 @@
  * `apps/web`; the browser comes from `npx playwright install chromium` (README,
  * "Browser checks").
  */
-/* global document, fetch */
+/* global MutationObserver, document, fetch, getComputedStyle, window */
+import { registerHooks } from 'node:module';
 import { AxeBuilder } from '@axe-core/playwright';
 import { chromium } from 'playwright';
 import { navigate } from './navigate.mjs';
+
+/**
+ * The two modules the page itself runs, loaded from source so this script can compare the
+ * announcement with the function that produced it instead of with a hardcoded number.
+ *
+ * Node strips the types by itself; what it will not do is resolve `./fold` inside
+ * `search.ts`, because type stripping does not add extensions. The hook fills that in and
+ * changes nothing else. Loaded from `src/`, not from `dist/`: the built chunks are bundled
+ * and export nothing.
+ *
+ * The cost, stated because it is accepted deliberately rather than overlooked: this harness
+ * depends on Node stripping `src/` TypeScript, so a syntax Node cannot erase — an `enum`, a
+ * `namespace`, a decorator — breaks `search.mjs` while `astro build` stays green. Nothing
+ * in these modules uses one today; if one appears, the fix is a build step for the check,
+ * not a hardcoded count (F40).
+ */
+registerHooks({
+  resolve(specifier, context, next) {
+    try {
+      return next(specifier, context);
+    } catch (error) {
+      if (specifier.startsWith('.') && !/\.[cm]?[jt]s$/.test(specifier)) {
+        // The retry runs for every relative extensionless specifier, so a genuine failure
+        // would otherwise surface as a message about a `.ts` that never existed and the
+        // original would be gone (F40). Measured: passing `cause` through the retry's
+        // context changes nothing — node builds its own error — while rethrowing the first
+        // error names the specifier that was actually asked for (`Cannot find module
+        // './nope'` rather than `'./nope.ts'`).
+        try {
+          return next(`${specifier}.ts`, context);
+        } catch {
+          throw error;
+        }
+      }
+      throw error;
+    }
+  },
+});
+
+const { searchIndex } = await import('../../src/lib/content/search.ts');
+const { resultCountLabel } = await import('../../src/lib/search-label.ts');
+const { matchedTerms } = await import('../../src/lib/search-terms.ts');
 
 const baseUrl = process.argv[2] ?? 'http://127.0.0.1:5050';
 const INDEX_PATH = '/search-index.json';
@@ -36,6 +79,137 @@ function check(name, ok, detail) {
 const INPUT = '[data-search-input]';
 const LIST = '[data-search-list]';
 const STATUS = '[data-search-status]';
+
+/** WCAG 2.x asks 3:1 for the state of a UI component (1.4.11) and for a boundary that
+ *  carries meaning. Both cues below are held to it rather than to "differs". */
+const MIN_CUE_CONTRAST = 3;
+
+/**
+ * Relative-luminance contrast between two computed colours. `null` when either side is not
+ * an opaque `rgb()`/`rgba()` colour: a transparent border is not a boundary, and reading
+ * `rgba(0, 0, 0, 0)` as black would score 21:1 for a rule that paints nothing — which is
+ * exactly the control the cue row has to fail, so the alpha is parsed rather than ignored.
+ */
+function contrastRatio(foreground, background) {
+  const parse = (colour) => {
+    const match = /^rgba?\(([^)]+)\)$/.exec(String(colour).trim());
+    if (match === null) return null;
+    const parts = match[1].split(',').map((part) => Number.parseFloat(part));
+    if (parts.length < 3 || parts.some((part) => Number.isNaN(part))) return null;
+    const [r, g, b, alpha = 1] = parts;
+    if (alpha === 0) return null;
+    return [r, g, b];
+  };
+  const luminance = (rgb) => {
+    const [r, g, b] = rgb.map((channel) => {
+      const value = channel / 255;
+      return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const first = parse(foreground);
+  const second = parse(background);
+  if (first === null || second === null) return null;
+  const [lighter, darker] = [luminance(first), luminance(second)].sort((a, b) => b - a);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+/**
+ * The cues as the browser paints them: the active row's left border against both the
+ * list's own background and its own tint, and every chip's border against the row it sits
+ * in. Read from `getComputedStyle` and not from the stylesheet, because the defect these
+ * replace (F41) was a rule that never applied while every attribute stayed right.
+ */
+const readCues = (target) =>
+  target.evaluate(
+    ([listSelector, chipSelector]) => {
+      const style = (element) => getComputedStyle(element);
+      // The surface a chip is actually drawn on: a row's own background is transparent
+      // until it is active, so a ratio measured against `rgba(0, 0, 0, 0)` is not a ratio at
+      // all — the first opaque background at or above the element is the real one.
+      const paintedBackground = (element) => {
+        for (let node = element; node !== null; node = node.parentElement) {
+          const colour = style(node).backgroundColor;
+          const match = /^rgba?\(([^)]+)\)$/.exec(colour);
+          if (match === null) continue;
+          const parts = match[1].split(',').map((part) => Number.parseFloat(part));
+          if ((parts[3] ?? 1) > 0) return colour;
+        }
+        // Unreachable while `html` carries `--app-canvas`, and deliberately not a colour:
+        // inventing one would measure the chip against a surface the page may not have.
+        return 'rgba(0, 0, 0, 0)';
+      };
+      const list = document.querySelector(listSelector);
+      const options = [...document.querySelectorAll(`${listSelector} [role="option"]`)];
+      const active = options.find((option) => option.getAttribute('aria-selected') === 'true');
+      return {
+        listBackground: style(list).backgroundColor,
+        displays: [...new Set(options.map((option) => style(option).display))],
+        active:
+          active === undefined
+            ? null
+            : {
+                colour: style(active).borderLeftColor,
+                width: style(active).borderLeftWidth,
+                background: style(active).backgroundColor,
+              },
+        chips: options.flatMap((option) =>
+          [...option.querySelectorAll(chipSelector)].map((chip) => ({
+            text: (chip.textContent ?? '').trim(),
+            active: option.getAttribute('aria-selected') === 'true',
+            rowBackground: paintedBackground(option),
+            borderColour: style(chip).borderTopColor,
+            borderWidth: style(chip).borderTopWidth,
+            background: style(chip).backgroundColor,
+          })),
+        ),
+      };
+    },
+    [LIST, '.search__term'],
+  );
+
+/** F42: the row that says which option Enter opens must be visible, not merely different. */
+function checkCue(scheme, cues) {
+  const onCanvas =
+    cues.active === null ? null : contrastRatio(cues.active.colour, cues.listBackground);
+  const onTint =
+    cues.active === null ? null : contrastRatio(cues.active.colour, cues.active.background);
+  const ratio = Math.min(onCanvas ?? 0, onTint ?? 0);
+  check(
+    `the selection cue reaches ${MIN_CUE_CONTRAST}:1 in ${scheme}`,
+    cues.active !== null && Number.parseFloat(cues.active.width) >= 2 && ratio >= MIN_CUE_CONTRAST,
+    `border-left ${String(cues.active?.width)} ${String(cues.active?.colour)} · ${ratio.toFixed(2)}:1 (canvas ${(onCanvas ?? 0).toFixed(2)}, tint ${(onTint ?? 0).toFixed(2)})`,
+  );
+}
+
+/** F43: the chip's pill must stay a pill on the active row, where fill and row are one. */
+function checkChipBoundary(scheme, cues) {
+  const measured = cues.chips.map((chip) => ({
+    text: chip.text,
+    active: chip.active,
+    width: Number.parseFloat(chip.borderWidth),
+    ratio: contrastRatio(chip.borderColour, chip.rowBackground),
+  }));
+  const onActiveRow = measured.filter((item) => item.active).length;
+  const ratios = measured.map((item) => item.ratio ?? 0);
+  const weakest = ratios.length === 0 ? 0 : Math.min(...ratios);
+  check(
+    `the chip boundary reaches ${MIN_CUE_CONTRAST}:1 in ${scheme}`,
+    // At least one chip must sit on the active row: that is the state F43 was measured in
+    // (fill and row are the same tint, 1.00:1), and a row that only ever measured idle rows
+    // would pass without exercising it.
+    measured.length > 0 &&
+      onActiveRow > 0 &&
+      measured.every(
+        (item) => item.width >= 1 && item.ratio !== null && item.ratio >= MIN_CUE_CONTRAST,
+      ),
+    `${measured.length} chip(s), ${onActiveRow} on the active row, weakest ${weakest.toFixed(2)}:1 · ${
+      cues.chips[0] === undefined
+        ? 'no chips'
+        : `${cues.chips[0].text} ${cues.chips[0].borderWidth} ${cues.chips[0].borderColour} on ${cues.chips[0].rowBackground}`
+    }`,
+  );
+}
 
 const indexResponse = await fetch(`${baseUrl}${INDEX_PATH}`);
 const index = indexResponse.ok ? await indexResponse.json() : null;
@@ -203,14 +377,22 @@ await page.waitForFunction(
     rendered.hrefs.slice(0, 3).join(', '),
   );
 
-  // The count is announced, and the announcement carries a number and the query rather
-  // than a bare "results". The wording is deliberately not pinned: F28 changes the number
-  // from the shown count to the true total ("12 matches, showing 10" when the limit
-  // binds), and a check that pinned today's phrasing would fail on the fix rather than on
-  // a regression. The wait is not slack: the announcement is debounced on purpose, so a
-  // read taken the instant the options appear sees an empty region.
-  // Waits for a *number*, not for any text: waiting for "some text" made the check pass on
-  // a placeholder and fail for the wrong reason, which the empty-state control showed.
+  // The announcement is compared with the module's own answer: `total` from the same
+  // `searchIndex` call the island makes, `shown` from what the island actually rendered,
+  // and the expected string from the same `resultCountLabel` it imports. A row that read
+  // a hardcoded count would stay green if the island announced `results.length - 1`; the
+  // control for this row is exactly that mutation.
+  //
+  // On today's five documents the limit never binds, so this row covers the non-binding
+  // case only. The binding case is held by `src/lib/search-label.test.ts`, where it can be
+  // reached — a browser row for it could only pass vacuously.
+  //
+  // The wait is not slack: the announcement is debounced on purpose, so a read taken the
+  // instant the options appear sees an empty region. It waits for a *number*, not for any
+  // text: waiting for "some text" made the check pass on a placeholder and fail for the
+  // wrong reason, which the empty-state control showed.
+  const moduleAnswer = searchIndex(index, query);
+  const expected = resultCountLabel(moduleAnswer.total, rendered.count);
   await page.waitForFunction(
     (selector) => /\d/.test(document.querySelector(selector).textContent ?? ''),
     STATUS,
@@ -221,9 +403,9 @@ await page.waitForFunction(
     STATUS,
   );
   check(
-    'the result count is announced, with a number and the query',
-    /\d/.test(announced) && announced.includes(query),
-    `"${announced}"`,
+    'the announced count is the label for the index total',
+    announced === expected,
+    `"${announced}" vs "${expected}" (total ${moduleAnswer.total}, shown ${rendered.count})`,
   );
 }
 
@@ -256,9 +438,47 @@ let firstHref = null;
     `activedescendant=${String(active.id)} href=${String(active.href)}`,
   );
 
+  // An active row the reader cannot see is a combobox where Enter opens something
+  // unknown (F41), and an active row that merely *differs* is not enough: the tint this
+  // branch first shipped measured 1.15:1 light and 1.20:1 dark against the list's own
+  // background, and the row that asserted "differs from the others" passed at 1.15:1 (F42).
+  // So the row computes the ratio, in both schemes, from what the browser painted.
+  const lightCues = await readCues(page);
+  check(
+    'the option rows are laid out as rows, not as inline text',
+    lightCues.displays.length === 1 && lightCues.displays[0] === 'grid',
+    `display: ${lightCues.displays.join(' ')}`,
+  );
+  checkCue('light', lightCues);
+
+  // The `:global()` rules are bounded to `.search__list`, so the bound is asserted rather
+  // than described: a stray element with the same class, outside the component, must not
+  // inherit the grid, the padding or the pill. Unbounded, this probe measured `display:
+  // grid` with the row padding.
+  const stray = await page.evaluate(() => {
+    const element = document.createElement('a');
+    element.className = 'search__option';
+    element.textContent = 'stray';
+    document.body.append(element);
+    const style = getComputedStyle(element);
+    const measured = { display: style.display, padding: style.padding };
+    element.remove();
+    return measured;
+  });
+  check(
+    'the island classes are bounded to the list, not global to the page',
+    stray.display !== 'grid' && stray.padding === '0px',
+    `a stray .search__option measures display: ${stray.display}, padding: ${stray.padding}`,
+  );
+
   if (typeof firstHref === 'string') {
     await Promise.all([
-      page.waitForURL((url) => url.pathname === firstHref, { timeout: 10_000 }),
+      // Caught, not awaited on its own: a served URL that differs from the option's
+      // `href` — a trailing slash is enough — rejects here when the timeout expires, and
+      // before this guard the rejection threw out of the script: the checks after it never
+      // ran and the run exited 1 with no FAIL line at all (F32). The assertion below
+      // decides, and its detail line carries the URL the page actually landed on.
+      page.waitForURL((url) => url.pathname === firstHref, { timeout: 10_000 }).catch(() => {}),
       page.keyboard.press('Enter'),
     ]);
     check(
@@ -362,7 +582,169 @@ let firstHref = null;
   );
 }
 
-// 9. The index is not fetched on any other page.
+// 9. A term the query matched is shown on the row, because the match may be nowhere else
+// in it (F38): `rss` returns two documents whose title and summary do not contain it.
+{
+  const termQuery = 'rss';
+  await page.fill(INPUT, termQuery);
+  await page.waitForFunction(
+    (selector) => document.querySelectorAll(`${selector} [role="option"]`).length > 0,
+    LIST,
+    { timeout: 5000 },
+  );
+
+  const rows = await page.evaluate(
+    ([listSelector]) =>
+      [...document.querySelectorAll(`${listSelector} [role="option"]`)].map((option) => ({
+        href: option.getAttribute('href'),
+        title: (option.querySelector('.search__title')?.textContent ?? '').trim(),
+        summary: (option.querySelector('.search__summary')?.textContent ?? '').trim(),
+        chips: [...option.querySelectorAll('.search__term')].map((chip) => ({
+          text: (chip.textContent ?? '').trim(),
+          background: getComputedStyle(chip).backgroundColor,
+        })),
+      })),
+    [LIST],
+  );
+
+  const documents = new Map((index?.documents ?? []).map((document) => [document.href, document]));
+  const chipped = rows.filter((row) => row.chips.length > 0);
+  check(
+    'a term the query matched is shown on the row',
+    chipped.length > 0,
+    `${chipped.length} of ${rows.length} row(s) carry a chip: ${chipped.map((row) => row.chips.map((chip) => chip.text).join('+')).join(', ') || 'none'}`,
+  );
+
+  // F44: the count, not the presence. `chipped.length > 0` was right about the empty list
+  // and blind to a chip missing from one row — chips on row 0 only still left it green at
+  // 31/31. `expected` is derived from each document's own `terms` through the module the
+  // island imports, so a row that stops rendering a chip it owes fails here, and the detail
+  // line names which row and which side moved.
+  const owed = rows.map((row) => {
+    const terms = documents.get(row.href)?.terms ?? [];
+    return {
+      href: row.href,
+      shown: row.chips.length,
+      expected: matchedTerms(terms, termQuery).length,
+    };
+  });
+  check(
+    "every row shows exactly the chips its own document's terms call for",
+    owed.length > 0 &&
+      owed.some((row) => row.expected > 0) &&
+      owed.every((row) => row.shown === row.expected),
+    owed.map((row) => `${row.href}: ${row.shown}/${row.expected}`).join(' · '),
+  );
+  check(
+    "every chip is one of that document's own terms and carries the query",
+    // `chipped.length > 0` as well as the `every`: an empty list satisfies `every`, and
+    // the control that removes the chips showed this row passing on nothing at all.
+    chipped.length > 0 &&
+      chipped.every((row) =>
+        row.chips.every((chip) => {
+          const terms = documents.get(row.href)?.terms ?? [];
+          return terms.includes(chip.text) && chip.text.toLowerCase().includes(termQuery);
+        }),
+      ),
+    chipped
+      .map((row) => `${row.href}: ${row.chips.map((chip) => chip.text).join(', ')}`)
+      .join(' · '),
+  );
+  check(
+    'a chip explains a row whose title and summary lack the word',
+    chipped.some(
+      (row) =>
+        !row.title.toLowerCase().includes(termQuery) &&
+        !row.summary.toLowerCase().includes(termQuery),
+    ),
+    chipped
+      .map(
+        (row) =>
+          `${row.title}${row.summary.toLowerCase().includes(termQuery) ? ' (summary has it)' : ''}`,
+      )
+      .join(' · '),
+  );
+  // Styled, not plain text: the chips are built by the island, so their rules are the
+  // `:global()` half of the same stylesheet the rows use.
+  check(
+    'the chips are painted, not bare text',
+    chipped.length > 0 &&
+      chipped.every((row) => row.chips.every((chip) => chip.background !== 'rgba(0, 0, 0, 0)')),
+    chipped[0]?.chips.map((chip) => `${chip.text} ${chip.background}`).join(', ') ?? 'no chips',
+  );
+  // The fill alone is not a boundary: the chip's tint is the same tint the active row
+  // uses, so on that row it measured 1.00:1 and the pill dissolved into bare text (F43).
+  // The row asserts the border's ratio against the row it sits in, not its presence — and
+  // it moves the selection first, because the active row is the state F43 is about.
+  await page.keyboard.press('ArrowDown');
+  checkChipBoundary('light', await readCues(page));
+
+  // Leave the field as the later blocks expect it: block 10 types its own chain.
+  await page.fill(INPUT, '');
+  await page.waitForFunction(
+    (selector) => (document.querySelector(selector).textContent ?? '').trim() === '',
+    STATUS,
+    { timeout: 5000 },
+  );
+}
+
+// 10. A count that does not change is re-announced in the same words — measured by
+// observing the region, not by reading its final text once.
+{
+  // Three prefixes whose totals are equal, read from the module rather than assumed: a
+  // chain that changed the count would still exercise the region, but it would prove
+  // nothing about re-announcing an unchanged answer. `re`, `rea`, `read` all match five of
+  // the five documents; `readi` drops to two, which is why the chain stops at `read`.
+  const chain = ['re', 'rea', 'read'];
+  const totals = chain.map((prefix) => searchIndex(index, prefix).total);
+  check(
+    'the stability row uses a chain whose match count does not change',
+    new Set(totals).size === 1 && totals[0] > 0,
+    chain.map((prefix, at) => `${prefix}=${totals[at]}`).join(' '),
+  );
+
+  await page.fill(INPUT, chain[0]);
+  await page.waitForFunction(
+    (selector) => /\d/.test(document.querySelector(selector).textContent ?? ''),
+    STATUS,
+    { timeout: 5000 },
+  );
+  const first = await page.evaluate(
+    (selector) => (document.querySelector(selector).textContent ?? '').trim(),
+    STATUS,
+  );
+
+  // Attached after the first query has settled, so what it records is the region's text
+  // after each keystroke of the rest of the chain. A message that embedded the query
+  // records `5 matches for “rea”` and then `5 matches for “read”` here; a count-only
+  // message records `5 matches` twice, which is the point of not embedding it.
+  await page.evaluate((selector) => {
+    const region = document.querySelector(selector);
+    window.__announcements = [];
+    new MutationObserver(() => {
+      window.__announcements.push((region.textContent ?? '').trim());
+    }).observe(region, { childList: true, characterData: true, subtree: true });
+  }, STATUS);
+
+  for (const prefix of chain.slice(1)) {
+    await page.fill(INPUT, prefix);
+    // Longer than `ANNOUNCE_DELAY_MS` (120 ms), so each keystroke's announcement has been
+    // written before the next one is typed.
+    await page.waitForTimeout(400);
+  }
+
+  const announcements = await page.evaluate(() => window.__announcements);
+  const distinct = [...new Set(announcements)];
+  check(
+    'at least one keystroke that does not change the count re-announces the same words',
+    // At least one mutation, so the observer is proven to be attached to a region the
+    // component writes to; one distinct value, so no keystroke changed the words.
+    announcements.length > 0 && distinct.length === 1 && distinct[0] === first,
+    `${announcements.length} mutation(s), distinct: ${distinct.map((text) => `"${text}"`).join(' ') || 'none'}`,
+  );
+}
+
+// 11. The index is not fetched on any other page.
 {
   const before = indexResponses.length;
   const other = await navigate(page, `${baseUrl}/blog`, { label: 'light /blog' });
@@ -379,7 +761,34 @@ let firstHref = null;
   }
 }
 
-// 10. axe over /search with the listbox open, both schemes.
+// 12. Both cues in the dark scheme. Every colour here is a `light-dark()` token, so a ratio
+// measured in one scheme says nothing about the other: the tint is 1.15:1 in light and
+// 1.20:1 in dark, and a border picked for the light value can still vanish in the dark one.
+{
+  const darkContext = await browser.newContext({ colorScheme: 'dark' });
+  const darkPage = await darkContext.newPage();
+  const darkNav = await navigate(darkPage, `${baseUrl}/search`, {
+    label: 'dark /search (contrast)',
+  });
+  if (!darkNav.ok) {
+    check(`the selection cue reaches ${MIN_CUE_CONTRAST}:1 in dark`, false, '/search did not load');
+    check(`the chip boundary reaches ${MIN_CUE_CONTRAST}:1 in dark`, false, '/search did not load');
+  } else {
+    await darkPage.fill(INPUT, 'rss');
+    await darkPage.waitForFunction(
+      (selector) => document.querySelectorAll(`${selector} [role="option"]`).length > 0,
+      LIST,
+      { timeout: 5000 },
+    );
+    await darkPage.keyboard.press('ArrowDown');
+    const darkCues = await readCues(darkPage);
+    checkCue('dark', darkCues);
+    checkChipBoundary('dark', darkCues);
+  }
+  await darkContext.close();
+}
+
+// 13. axe over /search with the listbox open, both schemes.
 for (const scheme of ['light', 'dark']) {
   const axeContext = await browser.newContext({ colorScheme: scheme });
   const axePage = await axeContext.newPage();
