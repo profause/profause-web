@@ -79,10 +79,15 @@ storage.rules        deny-by-default placeholder until P4-05
 Cloud Build uploads `apps/functions` and installs its dependency tree outside the workspace, and
 `npm install --omit=dev` still resolves `devDependencies` to build that tree. A private workspace
 package such as `@profause-web/shared: "*"` therefore 404s against the registry even as a dev
-dependency, which fails the deploy. The Functions bundle is self-contained instead: esbuild inlines
-`zod` and the shared contracts, `firebase-functions` is the only runtime dependency, and
-`apps/functions/src/deploy.test.ts` pins both rules. npm still links every workspace into the root
-`node_modules`, so `npm run check` and `npm test` resolve `@profause-web/shared` normally.
+dependency, which fails the deploy. The deployable manifest therefore names no workspace package:
+`firebase-functions` is the only runtime dependency, `zod` stays a devDependency, and
+`apps/functions/src/deploy.test.ts` pins both rules. esbuild inlines what the runtime imports, so
+it inlines `zod` and the shared contracts **once Functions import them (Phase 5)**; today
+`apps/functions/lib/index.js` is 2316 bytes and exports `health` only. npm still links every
+workspace into the root `node_modules`, so `npm run check` and `npm test` resolve
+`@profause-web/shared` normally. When that first runtime import lands, re-prove the bundle rather
+than trusting esbuild: copy the directory, `npm install --omit=dev` in the copy, and `require()` the
+built entry point (ADR-003).
 
 ## How to add an article
 
