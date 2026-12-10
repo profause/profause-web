@@ -1,7 +1,8 @@
 import { onCall, HttpsError, type CallableRequest } from 'firebase-functions/v2/https';
-import { getAuth } from 'firebase-admin/auth';
 import { adminEmailAllowList, getFunctionsEnv } from '../env';
 import { logger } from '../logging.js';
+import { REGION } from '../health.js';
+import { adminAuth } from './admin-app.js';
 import { mergeAdminClaim } from './set-admin-claim.js';
 
 /**
@@ -17,9 +18,10 @@ import { mergeAdminClaim } from './set-admin-claim.js';
  *  - with an empty allow-list it refuses everybody;
  *  - it logs every decision, including the refusals and the reason.
  *
- * It is deliberately not exported from `src/index.ts`: deploying it makes the bundle
- * resolve `firebase-admin` at runtime, and ADR-003 pins `firebase-functions` as the only
- * runtime dependency (docs/FIREBASE.md §4 records the decision that is still needed).
+ * It is deployed (`src/index.ts` exports it): returning the claim to a locked project is
+ * worth the second runtime dependency, which ADR-003's 2026-12-10 amendment allows.
+ * `firebase-admin` is declared with an exact version in `dependencies` and externalised in
+ * `scripts/build.mjs`, and `src/deploy.test.ts` pins both facts.
  */
 
 export type BootstrapDenial =
@@ -68,7 +70,7 @@ export function decideBootstrapClaim(input: BootstrapInput): BootstrapDecision {
  * Callable: grants the `admin` claim to the caller when they are on the recovery
  * allow-list. Returns `{ admin: true }`; the caller must refresh their token.
  */
-export const bootstrapAdminClaim = onCall(async (request: CallableRequest) => {
+export const bootstrapAdminClaim = onCall({ region: REGION }, async (request: CallableRequest) => {
   const auth = request.auth;
   if (auth === undefined) {
     throw new HttpsError('unauthenticated', 'Sign in before claiming an administrator role.');
@@ -86,9 +88,9 @@ export const bootstrapAdminClaim = onCall(async (request: CallableRequest) => {
     throw new HttpsError('permission-denied', `Bootstrap admin claim refused: ${decision.reason}.`);
   }
 
-  const adminAuth = getAuth();
-  const user = await adminAuth.getUser(auth.uid);
-  await adminAuth.setCustomUserClaims(user.uid, mergeAdminClaim(user.customClaims, true));
+  const users = adminAuth();
+  const user = await users.getUser(auth.uid);
+  await users.setCustomUserClaims(user.uid, mergeAdminClaim(user.customClaims, true));
   logger.info('bootstrap admin claim granted', { uid: user.uid, email: decision.email });
 
   return { admin: true };
