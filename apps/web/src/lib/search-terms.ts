@@ -1,3 +1,4 @@
+import { tokens } from './content/search';
 import { fold } from './content/fold';
 
 /**
@@ -9,29 +10,27 @@ import { fold } from './content/fold';
  * here", and they are display only — `searchIndex` still decides what matches and in what
  * order, and this module never adds or removes a result.
  *
- * The token rule is deliberately the same one `searchIndex` uses in
- * `src/lib/content/search.ts`: fold, then split on anything that is not a letter, a
- * number, `+` or `#`, so `c++` stays one token and `c#` does not become `c`. It is
- * duplicated here rather than exported from there because that module is Content's and
- * this one is the presentation side; if `tokens()` is ever exported, this should call it
- * instead.
+ * The token rule is not restated here: `tokens()` in `src/lib/content/search.ts` is the one
+ * `searchIndex` ranks with, exported for this module to call (F45). A second split would
+ * drift without any test noticing, because each side's rows would pin its own copy and
+ * neither would pin the other — `c++` was the drift that stayed green. Calling it means a
+ * change to the rule moves the ranking and the chips in the same commit, and the unit rows
+ * in `search-terms.test.ts` plus the browser chip rows fail together if it moves wrongly.
  *
  * A term is shown when **any** query token appears in it, not when every token does: a
  * two-word query may match one word in a term and the other in the body, and the term is
  * still part of why the row is here.
  */
 export function matchedTerms(terms: readonly string[], query: string): string[] {
-  const tokens = fold(query)
-    .split(/[^\p{L}\p{N}+#]+/u)
-    .filter((token) => token.length > 0);
-  if (tokens.length === 0) return [];
+  const queryTokens = tokens(query);
+  if (queryTokens.length === 0) return [];
 
   const seen = new Set<string>();
   const matched: string[] = [];
 
   for (const term of terms) {
     const folded = fold(term);
-    if (!tokens.some((token) => folded.includes(token))) continue;
+    if (!queryTokens.some((token) => folded.includes(token))) continue;
     // One chip per term: `RSS` and `rss` are the same term as far as a reader is
     // concerned, and two chips that differ only in case read as a bug.
     if (seen.has(folded)) continue;
