@@ -9,7 +9,7 @@
  * remove.
  */
 import { readFileSync, readdirSync, statSync } from 'node:fs';
-import { join, posix, relative } from 'node:path';
+import { join, relative } from 'node:path';
 
 /** Prose in a script tag, by name. Everything else is scanned, including types nobody has thought of. */
 export const PROSE_SCRIPT_TYPES = new Set(['application/ld+json']);
@@ -62,7 +62,11 @@ export function scriptScopeChecks(distDir) {
   const externalScripts = [];
 
   // Case-insensitive: a `.JS` file is a script to a browser, and `probe.mjs` is one too.
-  for (const file of emittedFiles.filter((name) => /\.(m?js)$/i.test(name))) {
+  const SCRIPT_FILE = /\.(m?js)$/i;
+  // `i` for the same reason: a page emitted as `X.HTML` is the same page to a server and
+  // was outside every sweep that matched a lowercase suffix.
+  const HTML_FILE = /\.html$/i;
+  for (const file of emittedFiles.filter((name) => SCRIPT_FILE.test(name))) {
     const body = readFileSync(file, 'utf8');
     // An empty file is not a body the scan could have read, and counting it as one is how
     // a scan passes over nothing.
@@ -70,7 +74,7 @@ export function scriptScopeChecks(distDir) {
     scriptBodies.push({ where: relativeToDist(file), body });
   }
 
-  for (const file of emittedFiles.filter((name) => name.endsWith('.html'))) {
+  for (const file of emittedFiles.filter((name) => HTML_FILE.test(name))) {
     const html = readFileSync(file, 'utf8');
     // `i`, because an uppercase <SCRIPT> is the same element to a browser.
     // Quote-aware, because a quoted value may contain `>`.
@@ -110,29 +114,34 @@ export function scriptScopeChecks(distDir) {
 
   const mentionFirebase = scriptBodies.filter(({ body }) => /firebase/i.test(body));
 
-  // Four clauses, in order, because `.origin` alone blesses three bugs: a browser reads
-  // `src=""` as the document URL and `src="?q=1"` as a same-document fetch, so both are
-  // "same origin" while loading nothing this gate knows about; and `javascript:`/`data:`
-  // resolve to origin `null`, which must stay red rather than be read as "no origin to
-  // compare". Clause three does that work: a source without a scheme is not a URL this
-  // rule can reason about, so it fails before any origin is parsed.
-  const isSameOrigin = (src) => {
+  // The origin of a `src` is the origin it **resolves to from the page that names it**, not
+  // the shape of the string. Reading the spelling judged `../_astro/ok.js` foreign — a
+  // relative path is same-origin by construction — and a pattern widened to accept it
+  // would then bless `//cdn.example/x.js`, which is protocol-relative and is another
+  // origin. So the rule resolves, and keeps the two clauses a resolver cannot express: an
+  // empty `src` has no origin to judge (a browser reads it as the document URL), and `//`
+  // is another origin whatever scheme the page used.
+  const pageUrl = (page) => new URL(page, `${SITE_ORIGIN}/`);
+  const isSameOrigin = (src, page) => {
     if (src.trim() === '') return false;
-    if (src.startsWith('/')) return !src.startsWith('//');
-    if (!/^[a-z][a-z0-9+.-]*:/i.test(src)) return false;
+    if (src.startsWith('//')) return false;
     try {
-      return new URL(src, SITE_ORIGIN).origin === SITE_ORIGIN;
+      return new URL(src, pageUrl(page)).origin === SITE_ORIGIN;
     } catch {
       return false;
     }
   };
-  const foreignScripts = externalScripts.filter(({ src }) => !isSameOrigin(src));
+  const foreignScripts = externalScripts.filter(({ where, src }) => !isSameOrigin(src, where));
 
   // A different question from the origin rule: "is this loaded from somewhere else?" is
   // not "does this artefact contain it?". A same-origin `src="/_astro/missing.js"` is ours
   // and still loads nothing, and a remote URL is neither read by the `.js` sweep nor
   // present under `dist`. So every `<script src>` must resolve — relative to the page that
   // names it — to a file the build emitted.
+  //
+  // The detail names what it resolved to, because the obvious wording ("not a path under
+  // dist") is false for `?q=1`: that resolves to the page itself, which *is* in `dist` and
+  // is still not a script. Both facts have to be readable in the failure line.
   const distFile = new Set(emittedFiles.map(relativeToDist));
   const decodeSafely = (path) => {
     try {
@@ -141,35 +150,37 @@ export function scriptScopeChecks(distDir) {
       return path;
     }
   };
-  const resolveInsideDist = (src, page) => {
-    const path = src.split(/[?#]/)[0];
-    if (path === '' || path.startsWith('//')) return null;
-    if (/^[a-z][a-z0-9+.-]*:/i.test(path)) {
-      let url;
-      try {
-        url = new URL(path);
-      } catch {
-        return null;
-      }
-      if (url.origin !== SITE_ORIGIN) return null;
-      return url.pathname.replace(/^\/+/, '');
+  const resolvedPath = (url) => url.pathname.replace(/^\/+/, '');
+  const resolveScriptSrc = (src, page) => {
+    if (src.trim() === '') {
+      return { target: null, note: 'nothing: an empty reference loads the document itself' };
     }
-    const base = path.startsWith('/') ? '/' : `/${posix.dirname(page)}/`;
-    const resolved = posix.normalize(posix.join(base, path));
-    return resolved.startsWith('/') ? resolved.slice(1) : null;
+    if (src.startsWith('//')) {
+      return { target: null, note: 'another origin, stated protocol-relatively' };
+    }
+    let url;
+    try {
+      url = new URL(src, pageUrl(page));
+    } catch {
+      return { target: null, note: 'nothing this page can resolve' };
+    }
+    if (url.origin !== SITE_ORIGIN) return { target: null, note: `another origin (${url.origin})` };
+    const target = resolvedPath(url);
+    if (decodeSafely(target) === decodeSafely(resolvedPath(pageUrl(page)))) {
+      return { target: null, note: `the page itself (${decodeSafely(target)})` };
+    }
+    return { target, note: decodeSafely(target) };
   };
+  const inDist = (target) => distFile.has(target) || distFile.has(decodeSafely(target));
   const unresolved = externalScripts
-    .map(({ where, src }) => ({ where, src, target: resolveInsideDist(src, where) }))
-    .filter(
-      ({ target }) =>
-        target === null || !(distFile.has(target) || distFile.has(decodeSafely(target))),
-    );
+    .map(({ where, src }) => ({ where, src, ...resolveScriptSrc(src, where) }))
+    .filter(({ target }) => target === null || !inDist(target));
 
   return [
     {
       id: 'the script scan reads scripts (a pass must not mean zero)',
       ok: scriptBodies.length > 0,
-      detail: `types: ${census} — ${jsBodies} .js file(s), ${
+      detail: `types: ${census} — sweep ${String(SCRIPT_FILE)} read ${jsBodies} file(s), ${
         scriptBodies.length - jsBodies
       } inline body(ies) scanned, ${externalScripts.length} script tag(s) with src`,
     },
@@ -198,9 +209,9 @@ export function scriptScopeChecks(distDir) {
         unresolved.length === 0
           ? `${externalScripts.length} <script src> tag(s), each one an emitted file`
           : unresolved
-              .map(({ where, src, target }) =>
+              .map(({ where, src, target, note }) =>
                 target === null
-                  ? `${where} loads ${JSON.stringify(src)}, which is not a path under dist`
+                  ? `${where} loads ${JSON.stringify(src)}, which resolves to ${note}`
                   : `${where} loads ${JSON.stringify(src)}, and dist has no ${target}`,
               )
               .join(', '),
