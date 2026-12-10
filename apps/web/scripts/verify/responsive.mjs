@@ -11,7 +11,7 @@
  * Requires `playwright` installed locally (it is not in package.json; see the
  * Phase 2 report).
  */
-/* global document, window */
+/* global document, getComputedStyle, window -- the measurement callback runs in the browser. */
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
 
@@ -42,12 +42,25 @@ for (const width of WIDTHS) {
       const viewport = window.innerWidth;
       const doc = document.documentElement;
       const offenders = [];
+      // An element inside a scrolling container (a `pre` with overflow-x: auto) is
+      // allowed to be wider than the viewport — that is the container doing its job,
+      // not the page overflowing. Only elements the document itself would scroll count.
+      const insideScroller = (element) => {
+        for (let node = element.parentElement; node !== null; node = node.parentElement) {
+          const overflowX = getComputedStyle(node).overflowX;
+          if (overflowX === 'auto' || overflowX === 'scroll' || overflowX === 'hidden') {
+            return true;
+          }
+        }
+        return false;
+      };
+
       for (const element of document.querySelectorAll('body *')) {
         const rect = element.getBoundingClientRect();
         if (rect.width === 0 && rect.height === 0) {
           continue;
         }
-        if (rect.right > viewport + 1 || rect.left < -1) {
+        if ((rect.right > viewport + 1 || rect.left < -1) && !insideScroller(element)) {
           offenders.push(
             `${element.tagName.toLowerCase()}${
               element.className && typeof element.className === 'string'

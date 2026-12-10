@@ -44,6 +44,17 @@ export default defineConfig({
       filter: (page) => !page.endsWith('/404'),
     }),
   ],
+  markdown: {
+    shikiConfig: {
+      // Two themes, both emitted as CSS custom properties on every token, so
+      // `src/styles/global.css` can pick one with `light-dark()` and the code block
+      // follows the visitor's scheme (including a manual override) instead of staying
+      // light-on-light. A single theme puts light-only token colours on a dark
+      // background, which is what axe reported as a contrast failure in dark mode.
+      themes: { light: 'github-light-high-contrast', dark: 'github-dark-high-contrast' },
+      wrap: false,
+    },
+  },
   vite: {
     plugins: [tailwindcss()],
   },

@@ -39,6 +39,7 @@ const projects = (await getCollection('projects'))
             href={`/projects/${entry.id}`}
             repoUrl={entry.data.repoUrl}
             liveUrl={entry.data.liveUrl}
+            headingLevel={2}
           />
         </li>
       ))}

@@ -17,9 +17,12 @@ import { formatShortDate, toDateAttribute } from '../lib/format';
 
 interface Props {
   items: readonly NewsItem[];
+  /** 2 when the list is the top level of a page, 3 inside a section with an h2. */
+  headingLevel?: 2 | 3;
 }
 
-const { items } = Astro.props;
+const { items, headingLevel = 3 } = Astro.props;
+const Heading = headingLevel === 2 ? 'h2' : 'h3';
 const visible = items.filter(isPublicNewsItem);
 ---
 
@@ -28,7 +31,7 @@ const visible = items.filter(isPublicNewsItem);
     const href = safeExternalUrl(item.originalUrl) ?? safeExternalUrl(item.canonicalUrl);
     return (
       <li class="border-border bg-surface rounded-lg border p-4">
-        <h3 class="m-0 text-base font-semibold tracking-tight">
+        <Heading class="m-0 text-base font-semibold tracking-tight">
           {href === null ? (
             <span class="text-ink">{item.title}</span>
           ) : (
@@ -36,7 +39,7 @@ const visible = items.filter(isPublicNewsItem);
               {item.title}
             </a>
           )}
-        </h3>
+        </Heading>
         <p class="text-ink-muted mt-1 mb-2 text-sm">{displaySummary(item)}</p>
         <p class="text-ink-muted m-0 flex flex-wrap items-center gap-2 text-xs">
           <span>via {item.sourceName}</span>

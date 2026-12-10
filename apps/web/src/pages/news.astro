@@ -29,7 +29,7 @@ const news = selectPublicNews(NEWS_FIXTURE);
     <p class="text-ink-muted mt-10 max-w-prose">Nothing has been reviewed and published yet.</p>
   ) : (
     <div class="mt-8 max-w-3xl">
-      <NewsList items={news} />
+      <NewsList items={news} headingLevel={2} />
     </div>
   )}
 </BaseLayout>

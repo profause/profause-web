@@ -36,9 +36,9 @@ import SiteNav from './SiteNav.astro';
 <dialog id="site-menu" class="site-menu" aria-labelledby="site-menu-title" data-site-menu>
   <div class="site-menu__panel">
     <div class="site-menu__head">
-      <h2 id="site-menu-title" class="site-menu__title">
+      <p id="site-menu-title" class="site-menu__title">
         Menu
-      </h2>
+      </p>
       <button type="button" class="site-menu__close" data-site-menu-close autofocus>
         <span class="sr-only">Close menu</span>
         <svg
@@ -144,6 +144,8 @@ import SiteNav from './SiteNav.astro';
   }
 
   .site-menu__title {
+    /* A dialog label, not a section heading: an h2 here would sit before the page h1
+       and make the document outline start at level 2. */
     margin: 0;
     font-size: 0.875rem;
     font-weight: 600;

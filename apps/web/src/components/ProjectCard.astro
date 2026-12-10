@@ -18,9 +18,12 @@ interface Props {
   // `exactOptionalPropertyTypes` rejects passing `string | undefined` to a bare `T?`.
   repoUrl?: string | undefined;
   liveUrl?: string | undefined;
+  /** 2 when the card is the top level of a page, 3 inside a section with an h2. */
+  headingLevel?: 2 | 3;
 }
 
-const { title, summary, stack, href, repoUrl, liveUrl } = Astro.props;
+const { title, summary, stack, href, repoUrl, liveUrl, headingLevel = 3 } = Astro.props;
+const Heading = headingLevel === 2 ? 'h2' : 'h3';
 const repo = safeExternalUrl(repoUrl);
 const live = safeExternalUrl(liveUrl);
 const headingId = `project-${href.replace(/\W+/g, '-')}`;
@@ -30,11 +33,11 @@ const headingId = `project-${href.replace(/\W+/g, '-')}`;
   class="border-border bg-surface flex h-full flex-col gap-3 rounded-lg border p-5"
   aria-labelledby={headingId}
 >
-  <h3 id={headingId} class="text-lg font-semibold tracking-tight">
+  <Heading id={headingId} class="text-lg font-semibold tracking-tight">
     <a href={href} class="text-ink no-underline hover:underline">
       {title}
     </a>
-  </h3>
+  </Heading>
   <p class="text-ink-muted m-0 text-sm">{summary}</p>
   {stack.length > 0 && (
     <ul class="m-0 flex list-none flex-wrap gap-1 p-0 text-xs">

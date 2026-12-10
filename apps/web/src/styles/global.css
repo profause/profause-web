@@ -232,3 +232,35 @@
   background-color: var(--app-surface);
   font-weight: 600;
 }
+
+/*
+ * Code blocks (P2-06, P2-08). Shiki writes the light theme's colours inline and the
+ * dark theme's as `--shiki-dark` custom properties, so dark mode needs an explicit
+ * override — an inline `color` cannot be beaten without `!important`. Without this,
+ * every highlighted token keeps its light-theme colour on a dark block, which axe
+ * reports as a contrast failure, and the block itself stays white.
+ *
+ * Both cases are covered: an explicit dark choice, and the system preference while no
+ * choice is stored (the meta then reads `light dark`).
+ */
+:root:has(> head > meta[name='color-scheme'][content='dark']) .astro-code,
+:root:has(> head > meta[name='color-scheme'][content='dark']) .astro-code span {
+  color: var(--shiki-dark) !important;
+}
+
+:root:has(> head > meta[name='color-scheme'][content='dark']) .astro-code {
+  background-color: var(--shiki-dark-bg) !important;
+  border-color: var(--app-border) !important;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:has(> head > meta[name='color-scheme'][content='light dark']) .astro-code,
+  :root:has(> head > meta[name='color-scheme'][content='light dark']) .astro-code span {
+    color: var(--shiki-dark) !important;
+  }
+
+  :root:has(> head > meta[name='color-scheme'][content='light dark']) .astro-code {
+    background-color: var(--shiki-dark-bg) !important;
+    border-color: var(--app-border) !important;
+  }
+}
