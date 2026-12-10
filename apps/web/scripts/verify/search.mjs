@@ -151,7 +151,11 @@ const readCues = (target) =>
             : {
                 colour: style(active).borderLeftColor,
                 width: style(active).borderLeftWidth,
-                background: style(active).backgroundColor,
+                // F55: read the surface the browser actually paints, like the chips do. The
+                // row's own `backgroundColor` is transparent until it is active, so a row
+                // whose tint has been removed measured its cue against nothing and reported
+                // 0.00:1 for a cue that is 6.70:1 on the list behind it.
+                background: paintedBackground(active),
               },
         chips: options.flatMap((option) =>
           [...option.querySelectorAll(chipSelector)].map((chip) => ({
@@ -169,16 +173,39 @@ const readCues = (target) =>
   );
 
 /** F42: the row that says which option Enter opens must be visible, not merely different. */
+/** The alpha a computed colour carries: `rgb()` is opaque, `rgba()` says so itself. */
+function alphaOf(colour) {
+  const match = /^rgba\(([^)]+)\)$/i.exec(String(colour).trim());
+  if (match === null) return 1;
+  const parts = match[1].split(',').map((part) => Number.parseFloat(part));
+  return Number.isNaN(parts[3]) ? 1 : (parts[3] ?? 1);
+}
+
 function checkCue(scheme, cues) {
   const onCanvas =
     cues.active === null ? null : contrastRatio(cues.active.colour, cues.listBackground);
+  // F55: the tint is a *second surface* only when the browser paints a different colour
+  // there. Skip it when it resolves to the list's own background — that is not a second
+  // measurement, it is the same one twice, and taking the minimum of it and itself is how a
+  // removed tint turned a 6.70:1 cue into 0.00:1. `alpha === 0` stays out of the minimum for
+  // the reason `contrastRatio` returns `null` for it, and a mid-alpha tint is measured and
+  // named as such rather than silently read as opaque.
+  const tint = cues.active?.background ?? null;
+  const tintAlpha = tint === null ? 1 : alphaOf(tint);
+  const tintIsSurface = tint !== null && tintAlpha > 0 && tint !== cues.listBackground;
   const onTint =
-    cues.active === null ? null : contrastRatio(cues.active.colour, cues.active.background);
-  const ratio = Math.min(onCanvas ?? 0, onTint ?? 0);
+    tintIsSurface && cues.active !== null ? contrastRatio(cues.active.colour, tint) : null;
+  const surfaces = [onCanvas, onTint].filter((value) => value !== null);
+  const ratio = surfaces.length === 0 ? 0 : Math.min(...surfaces);
+  const tintNote = !tintIsSurface
+    ? 'no tint: the list’s own background'
+    : tintAlpha !== 1
+      ? `tint ${String(tint)} α ${tintAlpha}, measured as painted`
+      : `tint ${(onTint ?? 0).toFixed(2)}`;
   check(
     `the selection cue reaches ${MIN_CUE_CONTRAST}:1 in ${scheme}`,
     cues.active !== null && Number.parseFloat(cues.active.width) >= 2 && ratio >= MIN_CUE_CONTRAST,
-    `border-left ${String(cues.active?.width)} ${String(cues.active?.colour)} · ${ratio.toFixed(2)}:1 (canvas ${(onCanvas ?? 0).toFixed(2)}, tint ${(onTint ?? 0).toFixed(2)})`,
+    `border-left ${String(cues.active?.width)} ${String(cues.active?.colour)} · ${ratio.toFixed(2)}:1 (canvas ${(onCanvas ?? 0).toFixed(2)}, ${tintNote})`,
   );
 }
 
