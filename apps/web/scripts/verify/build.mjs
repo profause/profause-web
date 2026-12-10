@@ -18,6 +18,7 @@
  */
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { keystaticChecks } from './keystatic.mjs';
 
 const distDir = process.argv[2] ?? 'apps/web/dist';
 const contentDir = process.argv[3] ?? 'apps/web/src/content';
@@ -664,6 +665,8 @@ check(
     `blog=${/href="\/blog"/.test(noscript)} projects=${/href="\/projects"/.test(noscript)}`,
   );
 }
+
+failures += keystaticChecks(distDir);
 
 console.log(
   failures === 0

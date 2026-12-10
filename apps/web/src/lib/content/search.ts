@@ -16,6 +16,15 @@ import type { BlogEntryLike, ProjectEntryLike } from './types';
  * because a fenced listing's identifiers are noise in a search result and they dominate
  * the payload.
  *
+ * **Matching is by substring, not by word**, and that is deliberate: the fold leaves CJK
+ * as one long run with no word boundaries, so a boundary-anchored rule would make `本語`
+ * unfindable inside `日本語` — the case the term-slug digest exists for on the taxonomy
+ * side. The cost is that a short query matches inside longer words (`art` finds a body
+ * about cartography) and a single character can match most of the site; that is why the
+ * empty-query case returns nothing and why a caller passes a `limit` and announces the
+ * total rather than rendering everything. Pinned by `search.test.ts`, so a later move to
+ * prefix matching is a decision that has to change a test rather than a side effect.
+ *
  * Two behaviours are deliberate and pinned by tests:
  *
  * - An empty or whitespace-only query returns **no results**, not every entry. A
@@ -89,8 +98,13 @@ function indexableProse(body: string | undefined): string {
   if (prose.length <= MAX_INDEXED_BODY) return prose;
 
   // Cut at a word boundary, so the last stored token is a word rather than half of one
-  // that would then match nothing.
-  return prose.slice(0, prose.lastIndexOf(' ', MAX_INDEXED_BODY));
+  // that would then match nothing — but only when there is one to cut at. A body with no
+  // space in its first `MAX_INDEXED_BODY` characters (CJK prose, or one long token) has
+  // `lastIndexOf` return -1, and `slice(0, -1)` would store everything but the last
+  // character: the cap would not cap, which is the one case it exists for (F25).
+  const cut = prose.lastIndexOf(' ', MAX_INDEXED_BODY);
+
+  return prose.slice(0, cut > 0 ? cut : MAX_INDEXED_BODY);
 }
 
 /** Published articles, indexed. */
@@ -140,8 +154,17 @@ export function buildSearchIndex({ posts, projects }: SearchSources): SearchInde
 }
 
 
+/**
+ * The query's tokens, folded and deduplicated.
+ *
+ * Deduplicated because the score adds a weight per token: measured before this, one
+ * document scored 13 for `astro`, 26 for `astro astro` and 39 for `astro ASTRO astro`,
+ * so repeating a word in the query amplified a document's own score and could reorder
+ * results. A reader who types the same word twice has not asked a different question
+ * (F27).
+ */
 function tokens(query: string): string[] {
-  return fold(query).split(/[^\p{L}\p{N}+#]+/u).filter((token) => token.length > 0);
+  return [...new Set(fold(query).split(/[^\p{L}\p{N}+#]+/u).filter((token) => token.length > 0))];
 }
 
 /**
@@ -165,8 +188,10 @@ function scoreDocument(document: SearchDocument, tokens: readonly string[]): num
   let score = 0;
 
   for (const token of tokens) {
-    // Every token must appear somewhere: a query is a conjunction, not a wish list, so
-    // "astro firestore" does not return every Astro article when nothing mentions both.
+    // `includes`, not a word-boundary match — see the module docstring: CJK has no
+    // boundaries to anchor to. Every token must appear somewhere: a query is a
+    // conjunction, not a wish list, so "astro firestore" does not return every Astro
+    // article when nothing mentions both.
     if (!title.includes(token) && !terms.includes(token) && !summary.includes(token) && !body.includes(token)) {
       return 0;
     }
@@ -186,25 +211,47 @@ export interface SearchOptions {
 }
 
 /**
+ * What a query returns: the ranked page a component renders, and how many documents
+ * matched before the limit was applied.
+ *
+ * `total` is returned rather than left derivable, because a combobox has to announce the
+ * size of the answer honestly ("12 matches, showing 10") and the only way to learn it
+ * otherwise is to ask for every result and slice — a duty every caller has to remember.
+ * Both numbers are pinned by tests where the limit binds, which is the only case in
+ * which they differ.
+ */
+export interface SearchResponse {
+  /** Ranked matches, truncated to `limit`. */
+  results: SearchResult[];
+  /** How many documents matched, before `limit`. */
+  total: number;
+}
+
+/**
  * Ranked results for a query. Empty for an empty query — see the module docstring —
  * and empty when nothing matches, which is the caller's cue to show "no results"
  * rather than an empty list with no explanation.
+ *
+ * The limit is validated **before** the query is read, so an invalid `limit` throws even
+ * when the query is empty: a misconfigured caller is a bug whether or not the reader has
+ * typed anything yet, and an early return above the check would turn that throw into a
+ * plausible-looking `{ results: [], total: 0 }`.
  */
 export function searchIndex(
   index: SearchIndex,
   query: string,
   options: SearchOptions = {},
-): SearchResult[] {
+): SearchResponse {
   const { limit = 10 } = options;
   // Rejected rather than quietly emptied, as `itemsForPage` and `relatedPosts` do: a
-  // non-positive or fractional limit is a caller error, and returning `[]` would render
-  // as "no results" instead of as the bug it is.
+  // non-positive or fractional limit is a caller error, and returning an empty response
+  // would render as "no results" instead of as the bug it is.
   if (!Number.isInteger(limit) || limit < 1) {
     throw new Error(`limit must be a positive integer, received ${String(limit)}`);
   }
 
   const terms = tokens(query);
-  if (terms.length === 0) return [];
+  if (terms.length === 0) return { results: [], total: 0 };
 
   const scored: SearchResult[] = [];
   for (const document of index.documents) {
@@ -221,5 +268,7 @@ export function searchIndex(
     return a.href < b.href ? -1 : 1;
   });
 
-  return scored.slice(0, limit);
+  // `total` before the slice: the count the reader is told is the size of the answer,
+  // not the size of the page they happen to be shown.
+  return { results: scored.slice(0, limit), total: scored.length };
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_INDEXED_BODY, buildSearchIndex, searchIndex, type SearchIndex } from './search';
+import { MAX_INDEXED_BODY, buildSearchIndex, searchIndex, type SearchIndex, type SearchResponse } from './search';
 import type { BlogData, BlogEntryLike, ProjectData, ProjectEntryLike } from './types';
 
 /**
@@ -41,8 +41,8 @@ function project(id: string, data: Partial<ProjectData> = {}, body = ''): Projec
   };
 }
 
-function titles(results: ReturnType<typeof searchIndex>): string[] {
-  return results.map((result) => result.title);
+function titles(response: SearchResponse): string[] {
+  return response.results.map((result) => result.title);
 }
 
 const index = buildSearchIndex({
@@ -105,7 +105,7 @@ describe('buildSearchIndex', () => {
     });
 
     expect(withCode.documents[0]?.body).toBe('prose about a feed');
-    expect(searchIndex(withCode, 'canaryIdentifier')).toEqual([]);
+    expect(searchIndex(withCode, 'canaryIdentifier').results).toEqual([]);
     expect(titles(searchIndex(withCode, 'prose'))).toEqual(['A listing']);
   });
 
@@ -129,7 +129,7 @@ describe('buildSearchIndex', () => {
 
     expect(body).toBe('prose before the listing prose after the listing');
     expect(body).not.toContain('secretTokenAlpha');
-    expect(searchIndex(crlf, 'secretTokenAlpha')).toEqual([]);
+    expect(searchIndex(crlf, 'secretTokenAlpha').results).toEqual([]);
     expect(titles(searchIndex(crlf, 'listing'))).toEqual(['A listing written on Windows']);
   });
 
@@ -150,11 +150,85 @@ describe('buildSearchIndex', () => {
     const body = capped.documents.find((document) => document.href === '/blog/long')?.body ?? '';
 
     expect(body.length).toBeLessThanOrEqual(MAX_INDEXED_BODY);
-    expect(searchIndex(capped, 'shortcanary').map((result) => result.href)).toEqual(['/blog/short']);
-    expect(searchIndex(capped, 'endingcanary')).toEqual([]);
+    expect(searchIndex(capped, 'shortcanary').results.map((result) => result.href)).toEqual(['/blog/short']);
+    expect(searchIndex(capped, 'endingcanary').results).toEqual([]);
     // The first words of the same article are still indexed, so the cap removes the tail
     // rather than the document.
-    expect(searchIndex(capped, 'word1').map((result) => result.href)).toEqual(['/blog/long']);
+    expect(searchIndex(capped, 'word1').results.map((result) => result.href)).toEqual(['/blog/long']);
+  });
+
+  it('caps a body with no space in it, and keeps its last character (F25)', () => {
+    // `slice(0, prose.lastIndexOf(' ', MAX_INDEXED_BODY))` fails open here: with no space
+    // to cut at, `lastIndexOf` returns -1 and `slice(0, -1)` stores everything but the
+    // final character — measured, 5000 characters in and 4999 stored, over the cap. The
+    // case matters because it is the one the cap exists for: CJK prose has no spaces, and
+    // `reading-time.ts` documents that same shape as a known limit of the word counter.
+    const spaceless = '漢'.repeat(5000);
+    const built = buildSearchIndex({
+      posts: [post('spaceless', { title: 'A long CJK piece' }, spaceless)],
+      projects: [],
+    });
+    const body = built.documents[0]?.body ?? '';
+
+    expect(spaceless.length).toBe(5000);
+    expect(body.length).toBeLessThanOrEqual(MAX_INDEXED_BODY);
+    expect(body.length).toBe(MAX_INDEXED_BODY);
+    // The stored text is a prefix of the source, not the source minus its last character.
+    expect(body).toBe(spaceless.slice(0, MAX_INDEXED_BODY));
+
+    // The word-boundary cut still wins when there is a boundary to use, so the fix did
+    // not turn the cap into a character slice for ordinary prose.
+    const spaced = buildSearchIndex({
+      posts: [post('spaced', { title: 'A long English piece' }, `${'word '.repeat(1200)}tail`)],
+      projects: [],
+    });
+    const spacedBody = spaced.documents[0]?.body ?? '';
+
+    expect(spacedBody.length).toBeLessThanOrEqual(MAX_INDEXED_BODY);
+    expect(spacedBody.endsWith(' ')).toBe(false);
+    expect(spacedBody.endsWith('word')).toBe(true);
+  });
+
+  it('matches inside words, so CJK stays findable (F26)', () => {
+    // Substring matching is intended, not an oversight: the fold leaves CJK as one run
+    // with no boundaries, so a prefix or word-anchored rule would make `本語` unfindable
+    // inside `日本語`. Both halves are pinned here — the deliberate cost, and the case
+    // that justifies it — so a later move to prefix matching has to change this row.
+    const inside = buildSearchIndex({
+      posts: [post('atlas', { title: 'Maps' }, 'a body about cartography')],
+      projects: [],
+    });
+
+    expect(titles(searchIndex(inside, 'art'))).toEqual(['Maps']);
+    expect(titles(searchIndex(inside, 'tog'))).toEqual(['Maps']);
+
+    // One character matches, and returns ranked results rather than nothing: that is the
+    // first-keystroke case the caller answers with a `limit` and the announced total.
+    expect(titles(searchIndex(inside, 'a'))).toEqual(['Maps']);
+
+    const japanese = buildSearchIndex({
+      posts: [post('jp', { title: '日本語' }, '日本語の本文')],
+      projects: [],
+    });
+
+    expect(titles(searchIndex(japanese, '本語'))).toEqual(['日本語']);
+    expect(titles(searchIndex(japanese, '語の'))).toEqual(['日本語']);
+  });
+
+  it('scores a repeated word once, so repetition cannot reorder results (F27)', () => {
+    // The score adds a weight per token occurrence, so `astro astro` used to score double:
+    // measured before the dedupe, one document read 13, 26 and 39 for the three queries
+    // below. A reader repeating a word has not asked a different question.
+    const one = buildSearchIndex({
+      posts: [post('note', { title: 'Astro note', description: 'An Astro summary' }, '')],
+      projects: [],
+    });
+
+    const scoreOf = (query: string): number => searchIndex(one, query).results[0]?.score ?? 0;
+
+    expect(scoreOf('astro')).toBe(scoreOf('astro astro'));
+    expect(scoreOf('astro')).toBe(scoreOf('astro ASTRO astro'));
+    expect(scoreOf('astro')).toBeGreaterThan(0);
   });
 
   it('is byte-identical for the same entries in a different order', () => {
@@ -178,13 +252,13 @@ describe('searchIndex', () => {
     // The alternative — returning every document — makes a focused combobox list the
     // whole site and answers a question nobody asked.
     for (const query of ['', '   ', '\t\n']) {
-      expect(searchIndex(index, query), JSON.stringify(query)).toEqual([]);
+      expect(searchIndex(index, query).results, JSON.stringify(query)).toEqual([]);
     }
   });
 
   it('returns nothing for a query that matches nothing', () => {
-    expect(searchIndex(index, 'kubernetes')).toEqual([]);
-    expect(searchIndex(index, 'astro kubernetes')).toEqual([]);
+    expect(searchIndex(index, 'kubernetes').results).toEqual([]);
+    expect(searchIndex(index, 'astro kubernetes').results).toEqual([]);
   });
 
   it('is case- and accent-insensitive, and matches the folded tag too', () => {
@@ -199,7 +273,7 @@ describe('searchIndex', () => {
     // single document mentions both — the alternative returns everything that mentions
     // either, which reads as a search that ignores half the query.
     expect(titles(searchIndex(index, 'firestore rss'))).toEqual(['Dedupe keys that survive the feed']);
-    expect(searchIndex(index, 'firestore approval')).toEqual([]);
+    expect(searchIndex(index, 'firestore approval').results).toEqual([]);
   });
 
   it('ranks a title hit above a body hit', () => {
@@ -212,8 +286,8 @@ describe('searchIndex', () => {
     });
 
     expect(titles(searchIndex(ranked, 'caching'))).toEqual(['Caching in practice', 'A general piece']);
-    expect(searchIndex(ranked, 'caching')[0]?.score).toBeGreaterThan(
-      searchIndex(ranked, 'caching')[1]?.score ?? 0,
+    expect(searchIndex(ranked, 'caching').results[0]?.score).toBeGreaterThan(
+      searchIndex(ranked, 'caching').results[1]?.score ?? 0,
     );
   });
 
@@ -230,8 +304,8 @@ describe('searchIndex', () => {
       projects: [],
     });
 
-    expect(searchIndex(many, 'astro')).toHaveLength(5);
-    expect(searchIndex(many, 'astro', { limit: 2 })).toHaveLength(2);
+    expect(searchIndex(many, 'astro').results).toHaveLength(5);
+    expect(searchIndex(many, 'astro', { limit: 2 }).results).toHaveLength(2);
     expect(titles(searchIndex(many, 'astro', { limit: 2 }))).toEqual(['Astro note 0', 'Astro note 1']);
 
     for (const limit of [0, -1, 1.5, Number.NaN]) {
@@ -239,6 +313,56 @@ describe('searchIndex', () => {
         `limit must be a positive integer, received ${String(limit)}`,
       );
     }
+  });
+
+  it('reports how many matched as well as how many are shown (F28)', () => {
+    // The combobox announces the size of the answer, so the number has to come from the
+    // module: `results.length` is the page, and the two differ exactly when the limit
+    // binds — the first-keystroke case, where one character matches most of the site.
+    const twelve = buildSearchIndex({
+      posts: Array.from({ length: 12 }, (_, position) =>
+        post(`post-${position}`, { title: `Astro note ${String(position).padStart(2, '0')}` }),
+      ),
+      projects: [],
+    });
+
+    const capped = searchIndex(twelve, 'astro');
+
+    expect(capped.total).toBe(12);
+    expect(capped.results).toHaveLength(10);
+    // Row (a) is the one the control below breaks: `total` must not be the shown count.
+    expect(capped.results.length).not.toBe(capped.total);
+
+    // (b) under the limit the two numbers agree, which is what makes (a) meaningful.
+    const three = buildSearchIndex({
+      posts: [post('a', { title: 'Astro one' }), post('b', { title: 'Astro two' }), post('c', { title: 'Astro three' })],
+      projects: [],
+    });
+
+    expect(searchIndex(three, 'astro')).toMatchObject({ total: 3 });
+    expect(searchIndex(three, 'astro').results).toHaveLength(3);
+
+    // (c) an empty query has no matches, and says so with both numbers rather than one.
+    expect(searchIndex(twelve, '')).toEqual({ results: [], total: 0 });
+    expect(searchIndex(twelve, '   ')).toEqual({ results: [], total: 0 });
+  });
+
+  it('validates the limit before it reads the query (F28)', () => {
+    // Measured before the change: `searchIndex(index, '', {limit: 0})` threw, because the
+    // limit is checked first. A rewrite that returns `{results: [], total: 0}` for an
+    // empty query reads naturally with the early return moved up — and that would turn a
+    // caller's bug into an empty page. These two lines are what stop it.
+    const index = buildSearchIndex({ posts: [post('a', { title: 'Astro' })], projects: [] });
+
+    for (const limit of [0, -1]) {
+      expect(
+        () => searchIndex(index, '', { limit }),
+        `an empty query must not make an invalid limit (${limit}) look like a valid call`,
+      ).toThrow(`limit must be a positive integer, received ${String(limit)}`);
+    }
+
+    // A valid limit on an empty query is not an error: nothing is wrong with the call.
+    expect(searchIndex(index, '', { limit: 5 })).toEqual({ results: [], total: 0 });
   });
 
   it('orders ties by title, so the same query always lists the same results', () => {
@@ -250,6 +374,6 @@ describe('searchIndex', () => {
     const second = titles(searchIndex(tied, 'same'));
 
     expect(first).toEqual(second);
-    expect(searchIndex(tied, 'same').map((result) => result.href)).toEqual(['/blog/a', '/blog/z']);
+    expect(searchIndex(tied, 'same').results.map((result) => result.href)).toEqual(['/blog/a', '/blog/z']);
   });
 });

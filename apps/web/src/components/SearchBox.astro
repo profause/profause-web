@@ -279,8 +279,23 @@
       input.removeAttribute('aria-activedescendant');
     };
 
-    const countLabel = (count: number, query: string): string =>
-      `${count} ${count === 1 ? 'result' : 'results'} for “${query}”`;
+    // The announcement carries the true number of matches, and says how many are shown
+    // when the limit binds (F28): `searchIndex` returns `{ results, total }`, so the count
+    // does not have to be inferred from the rendered page — the two differ exactly when a
+    // query matches more than `MAX_RESULTS`, which is the first-keystroke case. The
+    // comparison is `>` and not `>=`: a query matching exactly `MAX_RESULTS` is fully
+    // shown, so it must not be labelled "showing 8".
+    //
+    // The "showing M" branch cannot run against today's content — five documents and a
+    // limit of eight — so it is here deliberately and it starts running when more than
+    // eight documents match one query. Its rows are a unit test of this label rather than
+    // a browser assertion, because a browser row for it could only pass vacuously on the
+    // fixtures that exist.
+    const countLabel = (total: number, shown: number, query: string): string => {
+      const matches = `${total} ${total === 1 ? 'match' : 'matches'}`;
+
+      return total > shown ? `${matches}, showing ${shown}` : `${matches} for “${query}”`;
+    };
 
     const search = async (): Promise<void> => {
       const query = input.value.trim();
@@ -310,13 +325,10 @@
       // A slower fetch may resolve after a newer keystroke; the newer one wins.
       if (mine !== sequence) return;
 
-      results = searchIndex(index, query, { limit: MAX_RESULTS });
+      const response = searchIndex(index, query, { limit: MAX_RESULTS });
+      results = response.results;
 
-      // F28 changes this call to `{ results, total }`, and the announcement below to the
-      // true total with the shown count when the limit binds ("12 matches, showing 10").
-      // Until that lands this is the honest number available: `results.length` is every
-      // match only while fewer than MAX_RESULTS of them exist.
-      if (results.length === 0) {
+      if (response.total === 0) {
         render([]);
         close();
         root.dataset.searchState = 'empty';
@@ -327,7 +339,7 @@
       render(results);
       open();
       root.dataset.searchState = 'results';
-      setStatus(countLabel(results.length, query), false);
+      setStatus(countLabel(response.total, results.length, query), false);
     };
 
     input.addEventListener('input', () => {

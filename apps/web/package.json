@@ -26,10 +26,17 @@
   },
   "devDependencies": {
     "@astrojs/check": "0.9.12",
+    "@astrojs/react": "7.1.10",
     "@axe-core/playwright": "4.14.1",
     "@firebase/rules-unit-testing": "6.0.0",
+    "@keystatic/astro": "6.0.0",
+    "@keystatic/core": "0.6.10",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
     "lighthouse": "13.8.0",
     "playwright": "1.65.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "typescript": "6.0.3",
     "vitest": "5.1.2"
   }

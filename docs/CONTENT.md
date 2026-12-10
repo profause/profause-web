@@ -19,9 +19,14 @@ command CI runs (`format:check`, `lint`, `check`, `test`, `build`).
 
 The **file name is the URL**, without the extension: `dedupe-keys-that-survive-the-feed.mdx` is
 `/blog/dedupe-keys-that-survive-the-feed`. Renaming a file changes the URL and nothing else — there is
-no frontmatter `slug` field, and no redirect is generated for the old one. Nested folders work and
-become part of the path (`2026/hello-world.mdx` → `/blog/2026/hello-world`); the three shipped
-articles are flat, and nested files are not sorted into years by any code.
+no frontmatter `slug` field, and no redirect is generated for the old one.
+
+**Entries are flat: one path segment, and that segment is the slug.** A file in a subdirectory
+(`2026/hello-world.mdx`) does not become `/blog/2026/hello-world` — it fails the build, with the
+entry's path and the reason, because the route is `/blog/[slug]` and a slug cannot carry a slash.
+A dated or nested URL scheme would change the sitemap, the tag and category pages, `relatedPosts`
+links and every canonical, so it is a product decision rather than an authoring habit; until one is
+made, put the file at the top of `src/content/blog/` and let the date live in `publishedAt`.
 
 MDX in git is the only source of truth for these two collections. Nothing else writes them, and they
 are never mirrored to Firestore (`docs/ARCHITECTURE.md` §4).
@@ -188,11 +193,23 @@ Two limits worth knowing now:
 
 ## Editing in a browser
 
-`npm run dev -w apps/web`, then `http://127.0.0.1:4321/keystatic` — this is the local-only editor
-described in `README.md`, and it writes the same MDX files. It is **not yet configured** in this
-repository (P3-04, which needs `@keystatic/core` and `@keystatic/astro` added), so until it lands,
-editing means an editor on the MDX files. Whether the deployed site ever gets a browser editor is
-ADR-001's open question (`docs/ARCHITECTURE.md` §5).
+`npm run dev -w apps/web`, then `http://127.0.0.1:4321/keystatic` — a local-only Keystatic editor
+(`apps/web/keystatic.config.ts`, `storage: { kind: 'local' }`). It is registered **only** when the
+Astro CLI command is `dev`, so a production build never registers it and the public site never ships
+it: `apps/web/scripts/verify/keystatic.mjs` fails the build if `dist/` contains a `/keystatic` route,
+lists one in the sitemap, or emits any file mentioning `keystatic`.
+
+Measured in a browser against this tree: the dashboard lists the 3 articles and 2 projects, and an
+article opens with its frontmatter fields and its body, the body being the MDX file's content rather
+than a frontmatter key. The slug is the file name, so renaming the file is still how a URL changes.
+
+**One limit, measured rather than implied, and it is why this editor is not yet safe to save from.**
+Saving an entry writes a `slug:` key into the frontmatter (measured: a draft entry saved from the
+browser came back with `slug: ''` at the top of its frontmatter). The frontmatter contracts are
+`z.strictObject`, so an unknown key fails the build — an entry saved from the editor is a failed
+build until that field is either allowed in `src/lib/content/schemas.ts` or the editor stops writing
+it. That is a change to the §5 contract and is with the lead, not a decision for the content lane.
+Read with the editor, do not save with it, until it is settled.
 
 ## Checklist before a PR
 
