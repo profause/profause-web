@@ -193,13 +193,22 @@ Two limits worth knowing now:
 
 ## Editing in a browser
 
+This is the only editor for the content collections. The site has no accounts and no sign-in
+(ADR-006), and nothing on the deployed site writes content: articles and projects are edited on the
+owner's machine and arrive through a commit, and news is edited out of band by a local tool, never
+from a page. Nothing in this repository publishes on its own.
+
 `npm run dev -w apps/web`, then `http://127.0.0.1:4321/keystatic` — a local-only Keystatic editor
 (`apps/web/keystatic.config.ts`, `storage: { kind: 'local' }`). It is registered **only** when the
 Astro CLI command is `dev`, so a production build never registers it and the public site never ships
 it: `apps/web/scripts/verify/keystatic.mjs` fails the build if `dist/` contains a `/keystatic` route,
 lists one in the sitemap, or emits any file mentioning `keystatic`.
 
-Measured in a browser against this tree: the dashboard lists the 3 articles and 2 projects, and an
+Either way — the editor, or an editing session in the MDX file itself — the loop is the same: change
+the file, `npm run verify` from the repo root, commit the file, open a PR. A push deploys nothing; the
+build is the gate and the merge is the publication event.
+
+Measured in a browser against this tree: the editor lists the 3 articles and 2 projects, and an
 article opens with its frontmatter fields and its body, the body being the MDX file's content rather
 than a frontmatter key. The slug is the file name, so renaming the file is still how a URL changes.
 
