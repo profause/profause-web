@@ -1,3 +1,5 @@
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   blogFrontmatterSchema,
@@ -36,6 +38,33 @@ const validProject = {
 function firstIssuePath(result: { success: boolean; error?: { issues: Array<{ path: PropertyKey[] }> } }) {
   return result.error?.issues[0]?.path.join('.');
 }
+
+const appRoot = fileURLToPath(new URL('../../..', import.meta.url)); // apps/web
+const SCHEMA_MODULE = './src/lib/content/schemas.ts';
+
+/**
+ * Parse one value in a child process with a specific `TZ`. The calendar is not the
+ * only timezone-dependent thing here: a timestamp with no zone designator is local
+ * time, so the only way to show that the schema's answer does not depend on the
+ * machine is to ask three machines (D4).
+ */
+function parseDateInTimeZone(timezone: string, value: string): string {
+  const script = `
+    import { blogFrontmatterSchema } from '${SCHEMA_MODULE}';
+    const entry = { title: 'x', description: 'x', author: 'x', tags: [], category: 'x', draft: false,
+      publishedAt: ${JSON.stringify(value)} };
+    const result = blogFrontmatterSchema.safeParse(entry);
+    console.log(result.success ? result.data.publishedAt.toISOString() : 'rejected');
+  `;
+
+  return execFileSync(process.execPath, ['--input-type=module', '-e', script], {
+    cwd: appRoot,
+    env: { ...process.env, TZ: timezone },
+    encoding: 'utf8',
+  }).trim();
+}
+
+const TIMEZONES = ['UTC', 'America/New_York', 'Asia/Tokyo'] as const;
 
 describe('blog frontmatter', () => {
   it('accepts a complete entry and normalizes the dates', () => {
@@ -95,7 +124,9 @@ describe('blog frontmatter', () => {
     });
 
     expect(result.success).toBe(false);
-    expect(result.error?.issues[0]?.message).toBe('expected a date such as 2026-11-18');
+    expect(result.error?.issues[0]?.message).toBe(
+      'expected a date such as 2026-11-18, or a timestamp with a timezone such as 2026-11-18T10:30:00Z',
+    );
     expect(firstIssuePath(result)).toBe('publishedAt');
   });
 
@@ -225,6 +256,41 @@ describe('blog frontmatter', () => {
     }
   });
 
+  it('rejects a timestamp with no zone designator in any timezone (D4)', () => {
+    // `2026-11-18T10:00:00` is local time: 10:00Z under TZ=UTC, 15:00Z in New York,
+    // 01:00Z in Tokyo. Same file, three instants, so it is rejected outright rather
+    // than silently built differently on the owner's machine and in CI.
+    for (const timezone of TIMEZONES) {
+      expect(parseDateInTimeZone(timezone, '2026-11-18T10:00:00'), timezone).toBe('rejected');
+      expect(parseDateInTimeZone(timezone, '2026-11-18 10:00:00'), timezone).toBe('rejected');
+    }
+  });
+
+  it('parses a timestamp with a zone to the same instant in any timezone (D4)', () => {
+    for (const timezone of TIMEZONES) {
+      expect(parseDateInTimeZone(timezone, '2026-11-18T10:00:00Z'), timezone).toBe(
+        '2026-11-18T10:00:00.000Z',
+      );
+      expect(parseDateInTimeZone(timezone, '2026-11-18T10:00:00+02:00'), timezone).toBe(
+        '2026-11-18T08:00:00.000Z',
+      );
+    }
+  });
+
+  it('rejects an unknown frontmatter key instead of dropping it silently (D5)', () => {
+    // `coverimage` is a real typo: lower-case `i`. The key used to be stripped and
+    // the build stayed green with no cover image, which is indistinguishable from a
+    // correct run. Zod reports the unrecognised key with an empty issue path, so the
+    // message reads oddly; the failure is the point.
+    const result = blogFrontmatterSchema.safeParse({ ...validBlog, coverimage: '/images/blog/a.webp' });
+
+    expect(result.success).toBe(false);
+  });
+
+  it('accepts an empty tag list, which is allowed rather than gated (D6)', () => {
+    expect(blogFrontmatterSchema.parse({ ...validBlog, tags: [] }).tags).toEqual([]);
+  });
+
   it('produces the documented output type', () => {
     const parsed: BlogFrontmatter = blogFrontmatterSchema.parse(validBlog);
 
@@ -298,6 +364,18 @@ describe('project frontmatter', () => {
 
   it('accepts an endDate on the same day as startDate', () => {
     expect(projectFrontmatterSchema.safeParse({ ...validProject, endDate: '2026-03-01' }).success).toBe(true);
+  });
+
+  it('rejects a project with an empty stack (D6)', () => {
+    // A project without a stack is not an entry: the detail page has nothing to show
+    // for the field the schema calls required.
+    expect(projectFrontmatterSchema.safeParse({ ...validProject, stack: [] }).success).toBe(false);
+  });
+
+  it('rejects an unknown frontmatter key instead of dropping it silently (D5)', () => {
+    expect(projectFrontmatterSchema.safeParse({ ...validProject, repourl: 'https://x.test' }).success).toBe(
+      false,
+    );
   });
 
   it('produces the documented output type', () => {

@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { findImpossibleDates } from './frontmatter';
+import { findDateProblems } from './frontmatter';
 
 /**
  * The audit exists because of one measured gap: `publishedAt: 2026-02-30` written
@@ -29,36 +29,36 @@ function collectContentFiles(directory: string): string[] {
 
 describe('frontmatter date audit', () => {
   it('flags an unquoted impossible date, the shape YAML silently rolls forward', () => {
-    const findings = findImpossibleDates(
+    const findings = findDateProblems(
       entry("title: 'x'\npublishedAt: 2026-02-30\ndraft: true"),
     );
 
-    expect(findings).toEqual([{ field: 'publishedAt', value: '2026-02-30', line: 3 }]);
+    expect(findings).toEqual([{ field: 'publishedAt', value: '2026-02-30', line: 3, problem: 'impossible-day' }]);
   });
 
   it('flags the quoted spelling of the same mistake', () => {
     // The build already rejects this one; the audit finding makes the report
     // independent of which spelling the author used.
-    expect(findImpossibleDates(entry("publishedAt: '2026-02-30'"))).toEqual([
-      { field: 'publishedAt', value: '2026-02-30', line: 2 },
+    expect(findDateProblems(entry("publishedAt: '2026-02-30'"))).toEqual([
+      { field: 'publishedAt', value: '2026-02-30', line: 2, problem: 'impossible-day' },
     ]);
-    expect(findImpossibleDates(entry('publishedAt: "2026-02-30"'))).toEqual([
-      { field: 'publishedAt', value: '2026-02-30', line: 2 },
+    expect(findDateProblems(entry('publishedAt: "2026-02-30"'))).toEqual([
+      { field: 'publishedAt', value: '2026-02-30', line: 2, problem: 'impossible-day' },
     ]);
   });
 
   it('flags an impossible day in both date-time spellings', () => {
-    expect(findImpossibleDates(entry('publishedAt: 2026-02-30T10:00:00Z'))[0]?.value).toBe(
+    expect(findDateProblems(entry('publishedAt: 2026-02-30T10:00:00Z'))[0]?.value).toBe(
       '2026-02-30T10:00:00Z',
     );
-    expect(findImpossibleDates(entry('publishedAt: 2026-02-30 10:00:00Z'))[0]?.value).toBe(
+    expect(findDateProblems(entry('publishedAt: 2026-02-30 10:00:00Z'))[0]?.value).toBe(
       '2026-02-30 10:00:00Z',
     );
-    expect(findImpossibleDates(entry('publishedAt: 2026-13-45T10:00:00Z'))).toHaveLength(1);
+    expect(findDateProblems(entry('publishedAt: 2026-13-45T10:00:00Z'))).toHaveLength(1);
   });
 
   it('covers every date field in the two schemas', () => {
-    const findings = findImpossibleDates(
+    const findings = findDateProblems(
       entry(
         [
           'title: x',
@@ -89,27 +89,95 @@ describe('frontmatter date audit', () => {
       'publishedAt: 2026-11-18 10:30:00Z',
       'publishedAt: 2026-03-01T00:30:00+02:00',
     ]) {
-      expect(findImpossibleDates(entry(frontmatter)), `expected ${frontmatter} to be accepted`).toEqual(
+      expect(findDateProblems(entry(frontmatter)), `expected ${frontmatter} to be accepted`).toEqual(
         [],
       );
     }
   });
 
   it('ignores a trailing YAML comment and indentation', () => {
-    expect(findImpossibleDates(entry('publishedAt: 2026-02-30 # a note'))[0]?.value).toBe('2026-02-30');
-    expect(findImpossibleDates(entry('  publishedAt: 2026-02-30'))).toHaveLength(1);
+    expect(findDateProblems(entry('publishedAt: 2026-02-30 # a note'))[0]?.value).toBe('2026-02-30');
+    expect(findDateProblems(entry('  publishedAt: 2026-02-30'))).toHaveLength(1);
+  });
+
+  it('flags a timestamp with no zone designator, which the schema cannot see once it is a Date (D4)', () => {
+    // Unquoted, YAML turns this into a Date interpreted in the build machine's zone,
+    // so the schema's own zone rule never runs. The written value is the only
+    // evidence, and a build that produced 10:00Z on one machine and 01:00Z on
+    // another is a build that cannot be reproduced.
+    expect(findDateProblems(entry('publishedAt: 2026-11-18T10:00:00'))).toEqual([
+      { field: 'publishedAt', value: '2026-11-18T10:00:00', line: 2, problem: 'missing-zone' },
+    ]);
+    expect(findDateProblems(entry('publishedAt: 2026-11-18 10:00:00'))[0]?.problem).toBe('missing-zone');
+  });
+
+  it('does not flag a timestamp that carries a zone', () => {
+    expect(findDateProblems(entry('publishedAt: 2026-11-18T10:00:00Z'))).toEqual([]);
+    expect(findDateProblems(entry('publishedAt: 2026-11-18T10:00:00+02:00'))).toEqual([]);
+    expect(findDateProblems(entry('publishedAt: 2026-11-18 10:00:00Z'))).toEqual([]);
+  });
+
+  it('reports the impossible day rather than the missing zone when both are wrong', () => {
+    expect(findDateProblems(entry('publishedAt: 2026-02-30T10:00:00'))[0]?.problem).toBe('impossible-day');
+  });
+
+  it('sees the frontmatter of a file saved with a UTF-8 BOM', () => {
+    // Windows editors write a BOM. The `^---` anchor matched byte 0, so a
+    // BOM-prefixed file produced no findings at all and the unquoted impossible
+    // date it contained built green — the audit answering "nothing wrong" about a
+    // file it never read.
+    expect(findDateProblems(`\uFEFF${entry('publishedAt: 2026-02-30')}`)).toEqual([
+      { field: 'publishedAt', value: '2026-02-30', line: 2, problem: 'impossible-day' },
+    ]);
+  });
+
+  it('ignores a date-shaped line that is content of a block scalar', () => {
+    // `description: |` runs until the indentation drops back. A note that happens
+    // to start `publishedAt:` is text, and the entry below is valid — flagging it
+    // failed a build that had nothing wrong with it.
+    const frontmatter = [
+      'title: x',
+      'description: |',
+      '  a note for authors:',
+      '  publishedAt: 2026-02-30',
+      'publishedAt: 2026-11-18',
+    ].join('\n');
+
+    expect(findDateProblems(entry(frontmatter))).toEqual([]);
+  });
+
+  it('resumes auditing at the first mapping line after a block scalar', () => {
+    const frontmatter = [
+      'description: |',
+      '  publishedAt: 2026-02-30',
+      'publishedAt: 2026-02-30',
+    ].join('\n');
+
+    expect(findDateProblems(entry(frontmatter))).toEqual([
+      { field: 'publishedAt', value: '2026-02-30', line: 4, problem: 'impossible-day' },
+    ]);
+  });
+
+  it('recognises folded, stripped, kept and explicitly indented block scalars', () => {
+    for (const indicator of ['>', '|-', '>+', '|2', '>-2', '|+']) {
+      const frontmatter = [`description: ${indicator}`, '  publishedAt: 2026-02-30', 'title: x'].join(
+        '\n',
+      );
+
+      expect(findDateProblems(entry(frontmatter)), `indicator ${indicator}`).toEqual([]);
+    }
   });
 
   it('leaves a non-ISO value to the schema, which fails the build naming the field', () => {
     // 'March 5, 2026' is a string to the schema, so the build rejects it; the audit
     // must not report it twice or claim a calendar problem it cannot describe.
-    expect(findImpossibleDates(entry('publishedAt: March 5, 2026'))).toEqual([]);
+    expect(findDateProblems(entry('publishedAt: March 5, 2026'))).toEqual([]);
   });
 
   it('ignores a body that has no frontmatter or a date outside it', () => {
-    expect(findImpossibleDates('Body only.\n')).toEqual([]);
+    expect(findDateProblems('Body only.\n')).toEqual([]);
     expect(
-      findImpossibleDates(entry('title: x').replace('Body.', 'publishedAt: 2026-02-30')),
+      findDateProblems(entry('title: x').replace('Body.', 'publishedAt: 2026-02-30')),
     ).toEqual([]);
   });
 
@@ -119,7 +187,7 @@ describe('frontmatter date audit', () => {
     expect(files.length).toBeGreaterThanOrEqual(5);
 
     const problems = files.flatMap((file) =>
-      findImpossibleDates(readFileSync(file, 'utf8')).map(
+      findDateProblems(readFileSync(file, 'utf8')).map(
         (finding) => `${file}:${finding.line} ${finding.field}: ${finding.value}`,
       ),
     );

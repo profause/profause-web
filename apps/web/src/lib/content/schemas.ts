@@ -43,13 +43,33 @@ function calendarDayExists(year: number, month: number, day: number): boolean {
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const ISO_DATE_TIME = /^(\d{4})-(\d{2})-(\d{2})[T ](.+)$/;
 
-function splitIsoDate(text: string) {
-  const match = ISO_DATE.exec(text) ?? ISO_DATE_TIME.exec(text);
-  if (match === null) return undefined;
+/** `Z` or a numeric offset: without one a timestamp is local time (D4). */
+const ZONE_DESIGNATOR = /(?:[Zz]|[+-]\d{2}:?\d{2})$/;
 
-  const [, year, month, day] = match as unknown as [string, string, string, string];
+interface IsoDateParts {
+  year: number;
+  month: number;
+  day: number;
+  /** The time part as written, `undefined` for a date-only value. */
+  time: string | undefined;
+}
 
-  return { year: Number(year), month: Number(month), day: Number(day) };
+function splitIsoDate(text: string): IsoDateParts | undefined {
+  const trimmed = text.trim();
+  const withTime = ISO_DATE_TIME.exec(trimmed);
+
+  if (withTime !== null) {
+    const [, year, month, day, time] = withTime as unknown as [string, string, string, string, string];
+
+    return { year: Number(year), month: Number(month), day: Number(day), time };
+  }
+
+  const dateOnly = ISO_DATE.exec(trimmed);
+  if (dateOnly === null) return undefined;
+
+  const [, year, month, day] = dateOnly as unknown as [string, string, string, string];
+
+  return { year: Number(year), month: Number(month), day: Number(day), time: undefined };
 }
 
 /**
@@ -70,14 +90,41 @@ export function isIsoShapedDate(text: string): boolean {
  * keeps an offset timestamp working, because 00:30 at +02:00 is the previous day
  * in UTC and is still a real date.
  */
+export function isRealCalendarDay(text: string): boolean {
+  const parts = splitIsoDate(text);
+
+  return parts !== undefined && calendarDayExists(parts.year, parts.month, parts.day);
+}
+
+/**
+ * True for a timestamp that carries a time but no zone designator. Exported for
+ * the same reason as `isRealCalendarDay`: an unquoted one reaches the schema as a
+ * `Date`, already interpreted in the build machine's zone, so only the source text
+ * can be rejected (D4).
+ */
+export function isZoneLessDateTime(text: string): boolean {
+  const parts = splitIsoDate(text);
+
+  return parts !== undefined && parts.time !== undefined && !ZONE_DESIGNATOR.test(parts.time);
+}
+
 export function parseIsoDate(text: string): Date | undefined {
   const parts = splitIsoDate(text);
   if (parts === undefined || !calendarDayExists(parts.year, parts.month, parts.day)) return undefined;
+
+  // D4: `2026-11-18T10:00:00` has no zone designator, so it means 10:00 UTC on one
+  // machine and 01:00 UTC on another — the same file builds to three different
+  // instants depending on who runs the build. Determinism is worth more than the
+  // convenience of a bare time: reject it and ask for a zone, or a date-only value.
+  if (parts.time !== undefined && !ZONE_DESIGNATOR.test(parts.time)) return undefined;
 
   const parsed = new Date(text.trim().replace(' ', 'T'));
 
   return Number.isNaN(parsed.getTime()) ? undefined : parsed;
 }
+
+const DATE_MESSAGE =
+  'expected a date such as 2026-11-18, or a timestamp with a timezone such as 2026-11-18T10:30:00Z';
 
 export const contentDateSchema = z.preprocess((value) => {
   if (value instanceof Date) return value;
@@ -88,7 +135,7 @@ export const contentDateSchema = z.preprocess((value) => {
   // already converted it to a `Date` and lost the written day, which is why
   // `frontmatter.ts` audits the source text as well.
   return parseIsoDate(value) ?? value;
-}, z.date({ error: 'expected a date such as 2026-11-18' }));
+}, z.date({ error: DATE_MESSAGE }));
 
 /**
  * http(s) only, for the same reason the shared contracts restrict their URL
@@ -137,7 +184,7 @@ export const taxonomyTermSchema = z.string().trim().min(1);
  * shipping an unfinished post.
  */
 export const blogFrontmatterSchema = z
-  .object({
+  .strictObject({
     title: z.string().trim().min(1),
     description: z.string().trim().min(1).max(200),
     publishedAt: contentDateSchema,
@@ -170,10 +217,12 @@ export const blogFrontmatterSchema = z
  * defaults to true, as for blog entries.
  */
 export const projectFrontmatterSchema = z
-  .object({
+  .strictObject({
     title: z.string().trim().min(1),
     summary: z.string().trim().min(1),
-    stack: z.array(taxonomyTermSchema),
+    // D6: a project with no stack is not an entry. `tags` stays allowed empty —
+    // an article is not obliged to carry any — and `docs/CONTENT.md` says so.
+    stack: z.array(taxonomyTermSchema).min(1),
     repoUrl: httpUrlSchema.optional(),
     liveUrl: httpUrlSchema.optional(),
     startDate: contentDateSchema,
