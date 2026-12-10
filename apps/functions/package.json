@@ -14,13 +14,12 @@
     "serve": "npm run build && firebase emulators:start --only functions"
   },
   "dependencies": {
-    "@profause-web/shared": "*",
-    "firebase-functions": "7.4.0",
-    "zod": "4.6.7"
+    "firebase-functions": "7.4.0"
   },
   "devDependencies": {
     "esbuild": "0.28.2",
     "typescript": "6.0.3",
-    "vitest": "5.1.2"
+    "vitest": "5.1.2",
+    "zod": "4.6.7"
   }
 }
