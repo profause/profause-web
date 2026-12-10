@@ -36,7 +36,24 @@ export function auditedMarkdownLoader({ pattern, base }: { pattern: string[]; ba
     async load(context) {
       const root = fileURLToPath(new URL(base, context.config.root));
 
-      const problems = readdirSync(root, { recursive: true, encoding: 'utf8' })
+      // A missing directory used to surface as a bare `ENOENT: no such file or
+      // directory, scandir '…'` from deep inside the loader, which reads like a
+      // broken build tool rather than a content problem. The throw stays — an audit
+      // that cannot read its input must not report "no problems" — but it says which
+      // directory is missing and what the alternative would have cost: collection
+      // loaded empty, every page still generated, and a site that publishes nothing
+      // while the whole gate stays green.
+      let files: string[];
+      try {
+        files = readdirSync(root, { recursive: true, encoding: 'utf8' });
+      } catch (error) {
+        throw new Error(
+          `Cannot audit frontmatter dates: the content directory "${root}" (loader base "${base}") is missing or unreadable. This is fatal rather than skipped: an empty collection would build a site with no entries and still pass every check.`,
+          { cause: error },
+        );
+      }
+
+      const problems = files
         .filter((file) => /\.mdx?$/.test(file))
         .flatMap((file) =>
           findDateProblems(readFileSync(join(root, file), 'utf8')).map(

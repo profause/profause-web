@@ -20,10 +20,12 @@ import { isIsoShapedDate, isRealCalendarDay, isZoneLessDateTime } from './schema
  * `npm test`. Everything here is pure string work — no YAML parser, no Astro —
  * because the point is to inspect the bytes before a parser interprets them.
  *
- * Two things in a text-level reader answer "nothing wrong" about lines it never
- * really understood, so both are handled explicitly rather than assumed away:
- * a UTF-8 BOM before the opening `---` (D2) and content of a block scalar that
- * looks like a mapping line (D3).
+ * A text-level reader can answer "nothing wrong" about lines it never really
+ * understood, and every such line is a hole, so each is handled rather than assumed
+ * away. Four of them are structural: a UTF-8 BOM before the opening `---` (D2), the
+ * closing fence ending the file, a quoted key (both F1), and any line indented deeper
+ * than the frontmatter's own mapping — which is both a block scalar's text (D3) and a
+ * nested mapping's key (F2), and is why neither is read as a field.
  */
 
 /** The date fields declared by the blog and project schemas (docs/ARCHITECTURE.md §5). */
@@ -44,17 +46,23 @@ export interface DateProblemFinding {
 
 /**
  * Anchored at the start of the **decoded** text, after a BOM has been stripped in
- * `findImpossibleDates` — not at byte 0. Windows editors write a BOM, and an
- * anchor that never matched one made the whole file invisible to this audit while
- * the YAML parser tolerated it: the impossible date inside built green.
+ * `findDateProblems` — not at byte 0. Windows editors write a BOM, and an anchor
+ * that never matched one made the whole file invisible to this audit while the
+ * YAML parser tolerated it: the impossible date inside built green.
+ *
+ * The closing fence may be the last thing in the file: an editor that does not end
+ * the file with a newline is still a valid entry, and requiring `\n` after the
+ * closing `---` skipped the whole file — the same "audit saw nothing" failure as
+ * the BOM, from a different direction.
  */
-const FRONTMATTER_BLOCK = /^---\r?\n([\s\S]*?)\r?\n---\r?\n/;
+const FRONTMATTER_BLOCK = /^---(?:\r?\n([\s\S]*?))?\r?\n---(?:\r?\n|$)/;
 
-/** Any mapping key at the current indentation: used to find block scalar openers. */
-const KEY_LINE = /^(\s*)([A-Za-z_][\w.-]*)\s*:\s*(.*?)$/;
-
-/** A YAML block scalar indicator: `|`, `>`, `|-`, `>+`, `|2`, `>-2`. */
-const BLOCK_SCALAR = /^[|>][-+]?[0-9]?$/;
+/**
+ * A mapping key and its value. The key may be plain, double-quoted or single-quoted
+ * — `"publishedAt": 2026-02-30` is a key to any YAML parser, and a pattern that only
+ * knew plain keys read that line as "not a field" and let the date through.
+ */
+const KEY_LINE = /^(\s*)(?:"([^"]*)"|'([^']*)'|([\w.-]+))\s*:\s*(.*?)$/;
 
 function isDateField(key: string): key is DateField {
   return (DATE_FIELDS as readonly string[]).includes(key);
@@ -88,32 +96,32 @@ export function findDateProblems(source: string): DateProblemFinding[] {
   const findings: DateProblemFinding[] = [];
   const lines = (block[1] ?? '').split(/\r?\n/);
 
-  /** Indentation of the line that opened a block scalar we are currently inside. */
-  let insideScalarIndent: number | undefined;
+  /**
+   * The indentation of the frontmatter's own mapping: the least-indented real line,
+   * ignoring blanks and comments. A line indented deeper than this is a nested
+   * value, never a field — see the `indent !== baseIndent` guard below.
+   */
+  const baseIndent = lines.reduce((minimum, line) => {
+    const trimmed = line.trim();
+    if (trimmed === '' || trimmed.startsWith('#')) return minimum;
+
+    return Math.min(minimum, line.length - line.trimStart().length);
+  }, Number.POSITIVE_INFINITY);
 
   lines.forEach((line, index) => {
     const indent = line.length - line.trimStart().length;
 
-    // Content of `description: |` is not frontmatter mapping, whatever it looks
-    // like: an author's note that happens to start `publishedAt:` is text, not a
-    // field, and flagging it failed a build with nothing wrong with it (D3). The
-    // scalar ends at the first non-blank line indented no deeper than the line
-    // that opened it; blank lines inside it stay inside it.
-    if (insideScalarIndent !== undefined) {
-      if (line.trim() === '' || indent > insideScalarIndent) return;
-      insideScalarIndent = undefined;
-    }
+    // D3 and F2 are the same rule seen twice: a field is a line at the block's base
+    // indentation, and nothing deeper is one. Content of `description: |` is text, so
+    // an author's note starting `publishedAt:` was not a field (D3), and a key inside
+    // `seo:` was not one either — reading it as one failed a valid entry (F2).
+    if (indent !== baseIndent) return;
 
     const match = KEY_LINE.exec(line);
     if (match === null) return;
 
-    const [, , key = '', rawValue = ''] = match as unknown as [string, string, string];
-    const value = authoredValue(rawValue);
-
-    if (BLOCK_SCALAR.test(value)) {
-      insideScalarIndent = indent;
-      return;
-    }
+    const key = match[2] ?? match[3] ?? match[4] ?? '';
+    const value = authoredValue(match[5] ?? '');
 
     // A value that is not ISO-shaped is the schema's problem, not this audit's: the
     // schema rejects it in the build with a message naming the field. Two things it

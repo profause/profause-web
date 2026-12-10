@@ -1,9 +1,15 @@
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { parseFrontmatter } from '@astrojs/internal-helpers/frontmatter';
 import {
   blogFrontmatterSchema,
   projectFrontmatterSchema,
+  parseIsoDate,
+  YAML_TIMESTAMP,
   type BlogFrontmatter,
   type ProjectFrontmatter,
 } from './schemas';
@@ -163,6 +169,72 @@ describe('blog frontmatter', () => {
     expect(parsed.publishedAt.toISOString()).toBe('2026-11-18T10:30:00.000Z');
   });
 
+  it('rejects a one-digit month or day that does not exist, and accepts the one that does (F1)', () => {
+    // The parser's production takes `{1,2}` digits for month and day, so `2026-2-30`
+    // is a `Date` to it — 2 March — while a `\d{2}` shape test called the same text
+    // "not a date" and left the day to V8. One character shorter, same silent shift.
+    expect(blogFrontmatterSchema.safeParse({ ...validBlog, publishedAt: '2026-2-30' }).success).toBe(false);
+    expect(blogFrontmatterSchema.safeParse({ ...validBlog, publishedAt: '2026-13-45' }).success).toBe(false);
+    expect(
+      blogFrontmatterSchema.parse({ ...validBlog, publishedAt: '2026-02-3' }).publishedAt.toISOString(),
+    ).toBe('2026-02-03T00:00:00.000Z');
+  });
+
+  it('accepts every separator the parser accepts: lowercase t, a tab, several spaces (F1)', () => {
+    for (const publishedAt of [
+      '2026-11-18t10:30:00Z',
+      '2026-11-18\t10:30:00Z',
+      '2026-11-18   10:30:00Z',
+    ]) {
+      expect(
+        blogFrontmatterSchema.parse({ ...validBlog, publishedAt }).publishedAt.toISOString(),
+        publishedAt,
+      ).toBe('2026-11-18T10:30:00.000Z');
+    }
+  });
+
+  it('accepts every zone form the parser accepts, including a bare hour (F3)', () => {
+    // `+2`, `+02` and `-5` carry a zone; the old hand-kept zone pattern only knew
+    // `±HH:MM`, so these built as "has no timezone" — a false failure on values that
+    // name one instant no matter who builds them.
+    for (const [publishedAt, expected] of [
+      ['2026-11-18T10:30:00+2', '2026-11-18T08:30:00.000Z'],
+      ['2026-11-18T10:30:00+02', '2026-11-18T08:30:00.000Z'],
+      ['2026-11-18T10:30:00-5', '2026-11-18T15:30:00.000Z'],
+      ['2026-11-18T10:30:00-05:00', '2026-11-18T15:30:00.000Z'],
+      ['2026-11-18T10:30:00+05:30', '2026-11-18T05:00:00.000Z'],
+    ] as const) {
+      expect(
+        blogFrontmatterSchema.parse({ ...validBlog, publishedAt }).publishedAt.toISOString(),
+        publishedAt,
+      ).toBe(expected);
+    }
+  });
+
+  it('rejects `+0200`, which the parser does not read as a timestamp either', () => {
+    // No colon form is in the production, so YAML hands this over as a string. The
+    // schema rejects it with the same actionable message rather than pretending to a
+    // zone it cannot read: an author gets told which line to fix.
+    const result = blogFrontmatterSchema.safeParse({
+      ...validBlog,
+      publishedAt: '2026-11-18T10:30:00+0200',
+    });
+
+    expect(result.success).toBe(false);
+    expect(firstIssuePath(result)).toBe('publishedAt');
+  });
+
+  it('truncates fractional seconds the way the parser truncates them', () => {
+    expect(
+      blogFrontmatterSchema.parse({ ...validBlog, publishedAt: '2026-11-18T10:30:00.5Z' }).publishedAt
+        .toISOString(),
+    ).toBe('2026-11-18T10:30:00.500Z');
+    expect(
+      blogFrontmatterSchema.parse({ ...validBlog, publishedAt: '2026-11-18T10:30:00.123456Z' })
+        .publishedAt.toISOString(),
+    ).toBe('2026-11-18T10:30:00.123Z');
+  });
+
   it('accepts a date-time with a UTC offset, whose UTC day differs from the written day', () => {
     // The calendar guard has to validate the day the author wrote, not the UTC day
     // it converts to: 00:30 at +02:00 is 22:30 the previous day in UTC.
@@ -176,6 +248,10 @@ describe('blog frontmatter', () => {
     expect(blogFrontmatterSchema.safeParse({ ...validBlog, publishedAt: '2028-02-29' }).success).toBe(true);
     expect(blogFrontmatterSchema.safeParse({ ...validBlog, publishedAt: '2026-04-31' }).success).toBe(false);
     expect(blogFrontmatterSchema.safeParse({ ...validBlog, publishedAt: '2026-12-31' }).success).toBe(true);
+    // The one-digit spelling is the same hole in a second shape: `2026-2-29` is a
+    // `Date` to the parser (1 March), so the leap-day rule has to see it too.
+    expect(blogFrontmatterSchema.safeParse({ ...validBlog, publishedAt: '2026-2-29' }).success).toBe(false);
+    expect(blogFrontmatterSchema.safeParse({ ...validBlog, publishedAt: '2028-2-29' }).success).toBe(true);
   });
 
   it('rejects a bare number that coercion would have read as an epoch millisecond', () => {
@@ -257,9 +333,12 @@ describe('blog frontmatter', () => {
   });
 
   it('rejects a timestamp with no zone designator in any timezone (D4)', () => {
-    // `2026-11-18T10:00:00` is local time: 10:00Z under TZ=UTC, 15:00Z in New York,
-    // 01:00Z in Tokyo. Same file, three instants, so it is rejected outright rather
-    // than silently built differently on the owner's machine and in CI.
+    // `2026-11-18T10:00:00` names no zone, so the file does not say which instant it
+    // means. The measured detail that makes this a rejection rather than a warning:
+    // the parser's own `resolve` calls `Date.UTC`, so an unquoted zone-less timestamp
+    // becomes 10:00Z on every machine — silently "UTC" without the author saying so.
+    // Three machines agreeing on the rejection is what keeps the answer independent of
+    // whoever runs the build, and of what the author probably meant.
     for (const timezone of TIMEZONES) {
       expect(parseDateInTimeZone(timezone, '2026-11-18T10:00:00'), timezone).toBe('rejected');
       expect(parseDateInTimeZone(timezone, '2026-11-18 10:00:00'), timezone).toBe('rejected');
@@ -382,5 +461,141 @@ describe('project frontmatter', () => {
     const parsed: ProjectFrontmatter = projectFrontmatterSchema.parse(validProject);
 
     expect(parsed.stack).toEqual(validProject.stack);
+  });
+});
+
+/**
+ * The biconditional the whole fix rests on: `YAML_TIMESTAMP` matches exactly the
+ * spellings the installed parser turns into a `Date`, and no others.
+ *
+ * A table of known spellings was the defect, not the fix. Four rounds of patching
+ * one shape at a time each left another open (lowercase `t`, a tab, a one-digit
+ * month, a bare `+2` zone) because a list of examples only fails when someone edits
+ * the list. Here the oracle is the parser itself, so the suite fails when the
+ * parser's dialect changes instead of when a row is forgotten.
+ *
+ * Each row is written **unquoted** into real frontmatter: a quoted row is a string
+ * to the parser and would invert the biconditional against the row's intent.
+ */
+describe('YAML timestamp dialect', () => {
+  const CORPUS = [
+    // The shapes the reviewer found open, and the fifth the audit missed first:
+    // `{1,2}` month/day is valid to the parser, so `2026-2-30` is 2 March to it.
+    '2026-02-30',
+    '2026-2-30',
+    '2026-2-29',
+    '2026-2-28',
+    '2028-2-29',
+    '2026-02-30t10:00:00Z',
+    '2026-02-30\t10:00:00Z',
+    '2026-02-30   10:00:00Z',
+    // Separators the parser accepts beyond `T` and one space.
+    '2026-11-18T10:30:00Z',
+    '2026-11-18t10:30:00Z',
+    '2026-11-18 10:30:00Z',
+    '2026-11-18\t10:30:00Z',
+    '2026-11-18   10:30:00Z',
+    // Zone forms: `±H`, `±HH`, `±HH:MM`, and the two that are *not* timestamps.
+    '2026-11-18T10:30:00+2',
+    '2026-11-18T10:30:00+02',
+    '2026-11-18T10:30:00-5',
+    '2026-11-18T10:30:00-05:00',
+    '2026-11-18T10:30:00+05:30',
+    '2026-11-18T10:30:00+0200',
+    '2026-11-18T10:30:00z',
+    // Fractional seconds, which the parser truncates to milliseconds.
+    '2026-11-18T10:30:00.5Z',
+    '2026-11-18T10:30:00.123456Z',
+    // One-digit hour and minute.
+    '2026-11-18T1:30:00Z',
+    '2026-11-18T10:3:00Z',
+    // The parser rolls a month or day out of range instead of refusing it.
+    '2026-13-45',
+    // Zone-less: a `Date` to the parser, rejected by this project's policy (D4).
+    '2026-11-18T10:30:00',
+    '2026-11-18 10:30:00',
+    // Valid controls, including the leap day that exists.
+    '2026-11-18',
+    '2028-02-29',
+    '2026-02-3',
+    // Not timestamps at all.
+    '2026-11',
+    '2026-002-30',
+    '2026',
+    'March 5, 2026',
+  ];
+
+  function parserValue(row: string): unknown {
+    const { frontmatter } = parseFrontmatter(`---\npublishedAt: ${row}\n---\n\nBody.\n`);
+
+    return frontmatter.publishedAt;
+  }
+
+  it('reads the parser Astro itself installs, not a second copy', () => {
+    // The cross-check is only worth something if it reads the parser the build
+    // reads. A nested install would leave this test comparing the wrong file.
+    const require = createRequire(import.meta.url);
+    const installRoot = (id: string) => {
+      const resolved = require.resolve(id);
+      const marker = 'node_modules/';
+
+      return resolved.slice(0, resolved.lastIndexOf(marker) + marker.length);
+    };
+
+    expect(installRoot('@astrojs/internal-helpers/frontmatter')).toBe(installRoot('astro/package.json'));
+
+    const astroPackage = require('astro/package.json') as { dependencies: Record<string, string> };
+    const helperRoot = dirname(dirname(require.resolve('@astrojs/internal-helpers/frontmatter')));
+    const helperPackage = JSON.parse(readFileSync(join(helperRoot, 'package.json'), 'utf8')) as {
+      version: string;
+    };
+
+    // Astro declares the range; if it moves to a new minor, the production this
+    // file copies may have changed too, and the suite should say so rather than pass.
+    expect(astroPackage.dependencies['@astrojs/internal-helpers']).toContain(
+      helperPackage.version.split('.').slice(0, 2).join('.'),
+    );
+  });
+
+  it('turns into a Date exactly the spellings the regex matches', () => {
+    const disagreements = CORPUS.flatMap((row) => {
+      const parserGivesDate = parserValue(row) instanceof Date;
+      const regexMatches = YAML_TIMESTAMP.test(row);
+      if (parserGivesDate === regexMatches) return [];
+
+      return [
+        `${JSON.stringify(row)}: parser ${parserGivesDate ? 'yields a Date' : `yields ${typeof parserValue(row)}`}, regex ${regexMatches ? 'matches' : 'does not match'}`,
+      ];
+    });
+
+    expect(disagreements).toEqual([]);
+  });
+
+  it('resolves every accepted spelling to the instant the parser resolves it to', () => {
+    // Shape agreement is not enough: an author who writes a zone and a reader who
+    // reads one have to mean the same moment, whatever spelling was used.
+    const mismatches = CORPUS.flatMap((row) => {
+      const parsed = parserValue(row);
+      if (!(parsed instanceof Date)) return [];
+
+      const ours = parseIsoDate(row);
+      // Policy rejections (impossible day, missing zone) are the schema's job, not the
+      // dialect's; this test pins arithmetic, so they are not mismatches.
+      if (ours === undefined) return [];
+      if (ours.getTime() === parsed.getTime()) return [];
+
+      return [`${JSON.stringify(row)}: this module ${ours.toISOString()}, parser ${parsed.toISOString()}`];
+    });
+
+    expect(mismatches).toEqual([]);
+  });
+
+  it('exercises both sides of the biconditional', () => {
+    // A corpus that happened to be all-Dates (or all-strings) would pass the two tests
+    // above while comparing nothing, which is the failure mode this whole fix is about.
+    const dates = CORPUS.filter((row) => parserValue(row) instanceof Date);
+
+    expect(dates.length).toBeGreaterThanOrEqual(20);
+    expect(CORPUS.length - dates.length).toBeGreaterThanOrEqual(5);
   });
 });

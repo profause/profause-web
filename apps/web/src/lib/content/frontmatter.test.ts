@@ -83,6 +83,8 @@ describe('frontmatter date audit', () => {
     for (const frontmatter of [
       'publishedAt: 2026-02-28',
       'publishedAt: 2028-02-29',
+      'publishedAt: 2028-2-29',
+      'publishedAt: 2026-2-28',
       'publishedAt: 2026-12-31',
       "publishedAt: '2026-11-18'",
       'publishedAt: 2026-11-18T10:30:00Z',
@@ -179,6 +181,88 @@ describe('frontmatter date audit', () => {
     expect(
       findDateProblems(entry('title: x').replace('Body.', 'publishedAt: 2026-02-30')),
     ).toEqual([]);
+  });
+
+  it('reads frontmatter whose closing fence ends the file (F1)', () => {
+    // An editor that does not write a final newline is still a valid entry. Demanding
+    // `\n` after the closing `---` skipped the whole file, so the impossible date
+    // inside built green — the BOM failure from a different direction.
+    const withoutTrailingNewline = '---\ntitle: x\npublishedAt: 2026-02-30\n---';
+
+    expect(findDateProblems(withoutTrailingNewline)).toEqual([
+      { field: 'publishedAt', value: '2026-02-30', line: 3, problem: 'impossible-day' },
+    ]);
+    // A body after the closing fence makes no difference either way.
+    expect(findDateProblems(`---\npublishedAt: 2026-02-30\n---\n\nBody.\n`)).toHaveLength(1);
+  });
+
+  it('reads a quoted mapping key as a key (F1)', () => {
+    // `"publishedAt": ...` is a key to any YAML parser. A pattern that only knew plain
+    // keys called that line "not a field", and the day moved in silence.
+    for (const quoted of ['"publishedAt": 2026-02-30', "'publishedAt': 2026-02-30"]) {
+      expect(findDateProblems(entry(quoted)), quoted).toEqual([
+        { field: 'publishedAt', value: '2026-02-30', line: 2, problem: 'impossible-day' },
+      ]);
+    }
+  });
+
+  it('flags an impossible day in a lowercase-t, tab or multi-space timestamp (F1)', () => {
+    // The old shape test knew `T` and one space; the parser accepts `t`, tabs and runs
+    // of spaces, so those spellings reached the schema as an already-rolled `Date`.
+    for (const value of [
+      '2026-02-30t10:00:00Z',
+      '2026-02-30\t10:00:00Z',
+      '2026-02-30   10:00:00Z',
+      '2026-2-30', // one-digit month: `{1,2}` to the parser, so a Date to it
+      '2026-2-29', // the same hole in its second shape: an impossible leap day
+    ]) {
+      expect(findDateProblems(entry(`publishedAt: ${value}`)), value).toEqual([
+        { field: 'publishedAt', value, line: 2, problem: 'impossible-day' },
+      ]);
+    }
+  });
+
+  it('does not call a timestamp zone-less when it carries a bare-hour offset (F3)', () => {
+    // `+2`, `+02` and `-5` name one instant; the old hand-kept zone pattern only knew
+    // `Z` and `±HH:MM`, so these failed the build for carrying no zone they did carry.
+    for (const value of [
+      '2026-11-18T10:30:00+2',
+      '2026-11-18T10:30:00+02',
+      '2026-11-18T10:30:00-5',
+      '2026-11-18T10:30:00-05:00',
+      '2026-11-18T10:30:00+05:30',
+      '2026-11-18T10:30:00Z',
+    ]) {
+      expect(findDateProblems(entry(`publishedAt: ${value}`)), value).toEqual([]);
+    }
+  });
+
+  it('ignores a nested mapping key, which is not a frontmatter field (F2)', () => {
+    // A nested `seo:` block is a value of a field, not a field of the entry. Reading
+    // `  publishedAt: 2026-02-30` inside it as the article's date failed a valid entry.
+    const nested = [
+      'title: x',
+      'seo:',
+      '  publishedAt: 2026-02-30',
+      '  description: 2026-04-31',
+      'publishedAt: 2026-11-18',
+    ].join('\n');
+
+    expect(findDateProblems(entry(nested))).toEqual([]);
+  });
+
+  it('still flags a real field that sits next to a nested mapping (F2)', () => {
+    // The nesting rule must not blind the audit: a genuine field at the block's base
+    // indentation is audited exactly as before.
+    const frontmatter = [
+      'seo:',
+      '  publishedAt: 2026-02-30',
+      'publishedAt: 2026-02-30',
+    ].join('\n');
+
+    expect(findDateProblems(entry(frontmatter))).toEqual([
+      { field: 'publishedAt', value: '2026-02-30', line: 4, problem: 'impossible-day' },
+    ]);
   });
 
   it('finds nothing impossible in any shipped content entry', () => {
