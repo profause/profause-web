@@ -1,11 +1,124 @@
 rules_version = '2';
 
-// Phase 1 placeholder: deny everything by default (P1-08).
-// The real rules — public reads limited to status == "published", admin-only
-// writes via the `admin` custom claim, append-only reviewEvents — land with
-// P4-04 and must be tested against the emulator.
+// Firestore security rules for profause-web — P4-04.
+//
+// Authorization is the `admin` custom claim and nothing else (ADR-004). A signed-in
+// user without it is a member of the public as far as this database is concerned:
+// they may read published news and enabled sources, and they may write nothing.
+//
+// Collections (docs/FIREBASE.md): news/{newsId}, sources/{sourceId}, reviewEvents/{eventId}.
+// The invariants enforced here are the ones a client could otherwise break:
+//   1. canonicalUrl is the dedupe key  -> identity fields are immutable on update.
+//   3. published requires a slug       -> create/update checks slug when status is published.
+//   4. reviewEvents are append-only    -> create only, never update or delete.
+//   5. public reads are published-only -> reads are gated on status/disclosure fields.
+// Invariant 2 (ingestion writes pending_review) belongs to the ingestion path, which
+// runs with the Admin SDK and bypasses these rules; the emulator tests assert that a
+// client cannot move an item to published without the claim, not that ingestion obeys.
 service cloud.firestore {
   match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    // `.get(name, default)` rather than `token.admin`: reading an absent key raises an
+    // evaluation error, and while that also denies, it denies for the wrong reason.
+    function isAdmin() {
+      return isSignedIn() && request.auth.token.get('admin', false) == true;
+    }
+
+    function inList(value, allowed) {
+      return value in allowed;
+    }
+
+    function statuses() {
+      return ['pending_review', 'approved', 'rejected', 'published'];
+    }
+
+    function reviewActions() {
+      return ['approve', 'reject', 'edit', 'publish', 'unpublish'];
+    }
+
+    // Invariant 3: an item may not be published without a slug to serve it at.
+    function publishedHasSlug(data) {
+      return data.status != 'published' || (data.slug is string && data.slug.size() > 0);
+    }
+
+    // Invariant 1: the dedupe key cannot be rewritten after the document exists.
+    function identityUnchanged() {
+      return request.resource.data.id == resource.data.id
+        && request.resource.data.fingerprint == resource.data.fingerprint
+        && request.resource.data.canonicalUrl == resource.data.canonicalUrl
+        && request.resource.data.originalUrl == resource.data.originalUrl
+        && request.resource.data.sourceId == resource.data.sourceId
+        && request.resource.data.collectedAt == resource.data.collectedAt;
+    }
+
+    match /news/{newsId} {
+      // Public read: published items only. A list query without a `status == "published"`
+      // filter is denied as a whole, because rules cannot prove every result qualifies.
+      allow get, list: if resource.data.status == 'published';
+      // Administrators read everything, including drafts awaiting review.
+      allow get, list: if isAdmin();
+
+      // Invariant 2, client half: an item enters the collection as pending_review. Only
+      // an editorial action (an update) can move it on, so a created document can never
+      // appear on the public site. Ingestion with the Admin SDK bypasses this, and
+      // Phase 5 asserts that path separately.
+      allow create: if isAdmin()
+        && request.resource.data.id == newsId
+        && request.resource.data.status == 'pending_review';
+
+      allow update: if isAdmin()
+        && inList(request.resource.data.status, statuses())
+        && publishedHasSlug(request.resource.data)
+        && identityUnchanged()
+        // The reviewer recorded on an item is the admin who wrote it, not a name the
+        // client can fill in.
+        && (!('reviewedBy' in request.resource.data) || request.resource.data.reviewedBy == request.auth.uid);
+
+      // Deleting an item would orphan its review history (append-only, invariant 4).
+      // Removal, if it is ever needed, goes through the Admin SDK, not the dashboard.
+      allow delete: if false;
+    }
+
+    match /sources/{sourceId} {
+      // Invariant 5: the public sees the enabled source metadata (name, feed, categories).
+      allow get, list: if resource.data.enabled == true;
+      allow get, list: if isAdmin();
+
+      allow create: if isAdmin()
+        && request.resource.data.id == sourceId
+        && request.resource.data.feedUrl is string
+        && request.resource.data.feedUrl.matches('^https?://.*')
+        && request.resource.data.enabled is bool;
+
+      allow update: if isAdmin()
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.feedUrl is string
+        && request.resource.data.feedUrl.matches('^https?://.*')
+        && request.resource.data.enabled is bool;
+
+      allow delete: if false;
+    }
+
+    match /reviewEvents/{eventId} {
+      // Invariant 4: append-only. There is no update or delete path at all.
+      allow create: if isAdmin()
+        && request.resource.data.id == eventId
+        && inList(request.resource.data.action, reviewActions())
+        && request.resource.data.newsItemId is string
+        && request.resource.data.at is string
+        // An event may not be attributed to another administrator.
+        && request.resource.data.actorUid == request.auth.uid
+        && request.resource.data.actorEmail == request.auth.token.get('email', '');
+
+      allow update, delete: if false;
+
+      allow get, list: if isAdmin();
+    }
+
+    // Anything not matched above — including any collection added later — is denied.
     match /{document=**} {
       allow read, write: if false;
     }
