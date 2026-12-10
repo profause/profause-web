@@ -1,0 +1,88 @@
+---
+title: 'Reading time is a guess — make it a documented guess'
+description: 'Every site invents a words-per-minute number. Writing the number down, in one place, with a test around it, is cheaper than re-arguing it in every code review.'
+publishedAt: 2026-11-18
+updatedAt: 2026-11-26
+author: 'profause'
+tags: ['content-pipeline', 'astro', 'ux']
+category: 'content'
+draft: false
+---
+
+A reading-time badge is one of the few pieces of UI text that is _wrong on purpose_. Nobody
+reads at 200 words per minute uniformly, code blocks are not prose, and a table of numbers
+takes longer to scan than its word count suggests. The badge is still useful: it tells a
+reader whether to start now or save the link for the commute home.
+
+The mistake is treating the number as self-evident. Two people on the same codebase will
+implement it differently, and the disagreement surfaces six months later as a bug report
+saying "this article says 4 minutes but it took me 12".
+
+## Decide what the number measures, then write it down
+
+Three things actually matter, and only the first is a real decision:
+
+1. **What counts as a word.** Splitting on whitespace is fine. Splitting on whitespace after
+   stripping fenced code is better, because a 40-line TypeScript block is not 300 words of
+   reading, it is 20 seconds of scrolling plus whatever the reader spends on it.
+2. **The rate.** Any number between 180 and 250 is defensible. I picked 220 and moved on.
+3. **Rounding.** Round up, and never show "1 minute" for a paragraph — a floor of one minute
+   avoids the badge reading "0 min".
+
+None of these are interesting. What is interesting is that they are _nowhere in the prose_.
+They live in one function, with a comment, and the article body never has an opinion about
+them.
+
+````ts
+const WORDS_PER_MINUTE = 220;
+const CODE_WORDS_PER_MINUTE = 700;
+
+export function readingTimeMinutes(body: string): number {
+  const withoutCode = body.replace(/```[\s\S]*?```/g, ' ');
+  const proseWords = countWords(withoutCode);
+  const codeBlocks = (body.match(/```/g)?.length ?? 0) / 2;
+  const seconds = (proseWords / WORDS_PER_MINUTE) * 60 + (codeBlocks * 60) / CODE_WORDS_PER_MINUTE;
+  return Math.max(1, Math.ceil(seconds / 60));
+}
+````
+
+The second constant is the concession: code is skimmed faster than prose is read, roughly
+three times faster, so it gets its own rate instead of being counted as prose. The result is
+still an estimate. It is now an estimate with a name and a fixed behaviour.
+
+## Compute it where the content is, not in the browser
+
+Reading time is derived from a body that the build already has in memory. Computing it at
+build time gives three things the client-side version cannot:
+
+- The number is in the HTML, so it renders before JavaScript loads and it appears in
+  server-rendered metadata.
+- The function costs nothing per visit. A reader scrolling a hundred posts pays for a hundred
+  word counts if the value is not precomputed.
+- The value can be **tested at build**, which is the only place a wrong regex is cheap to
+  find.
+
+The Astro content layer makes the first two free: articles are loaded once during the build,
+so a small helper next to the collection does the work and the page renders the number.
+
+## Test the parts that can be tested
+
+There is no test that proves 220 is the right rate. There are four that prove the function
+does what the comment says:
+
+````ts
+expect(readingTimeMinutes('')).toBe(1); // floor, never zero
+expect(readingTimeMinutes(words(440))).toBe(2);
+expect(readingTimeMinutes('```ts\n' + longCode + '\n```')).toBeLessThan(3); // code is not prose
+expect(readingTimeMinutes(words(1))).toBe(1); // rounding up, not down
+````
+
+Each of those is a claim the badge makes to the reader. The rate is a judgement call; the
+floor and the rounding are not, and those are what a test can pin.
+
+## What I kept
+
+The badge is a two-word estimate: "5 min read". It is computed once per entry at build time,
+stored next to the entry so both the index card and the article header show the same number,
+and covered by four tests that never touch the rate itself. When someone eventually argues
+that 220 is too fast, the change is one constant and no prose.

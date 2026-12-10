@@ -1,0 +1,50 @@
+---
+title: 'profause-web'
+summary: 'A personal engineering site that stays static: MDX in git for articles, Firestore for a curated news queue, and a human approval step between the two.'
+stack:
+  ['Astro', 'TypeScript', 'Tailwind CSS', 'Cloud Firestore', 'Cloud Functions', 'Firebase Hosting']
+startDate: 2026-11-01
+featured: true
+draft: false
+---
+
+This site is the first project I have built where the constraint did most of the design. The
+requirement was a public site with a curated news section that is fast, indexable, cheap to
+host and impossible to poison — and the last one is the interesting one.
+
+## Why static, and what it costs
+
+Every page is generated at build time and served from a CDN. There is no server process to
+patch, the origin cost of a traffic spike is a cache hit, and an article's HTML exists before
+any JavaScript runs, which is what makes the reading experience work on a slow connection.
+
+The cost is that the site cannot read Firestore when a request arrives. That is fine for
+articles and projects — they are MDX in git, so a build is the publication event. For the news
+section the constraint bites: fresh links mean rebuilds. The compromise is a build-time
+snapshot refreshed nightly and dispatched on publish, with a client-side fetch as the
+documented fallback if the latency turns out to be annoying in practice.
+
+## The approval gate
+
+News is collected automatically and published by hand, and the two paths are separate all the
+way down:
+
+- Ingestion writes `pending_review`. Nothing in that code path can set another status.
+- A review action is a `ReviewEvent` — append-only, actor and timestamp recorded, never
+  edited or deleted.
+- Security rules, not UI conditionals, decide who may review: the `admin` custom claim.
+- `published` requires a slug, so a publish action that skipped the editorial step cannot
+  produce a URL.
+
+The rule I keep coming back to is that no code path may set `published` on its own. A
+scheduled function that quietly promoted items would make the review queue decorative.
+
+## What I would do differently
+
+The monorepo layout (`apps/web`, `apps/functions`, `packages/shared`) is right, but the shared
+package earned its place later than I expected: the useful part is not shared _types_, it is
+the matching zod schemas. Types alone let two lanes disagree at runtime without a compile
+error — the schema is the thing that actually holds the contract.
+
+Cover images, custom feeds per category and a newsletter are all deferred. Each would add a
+moving part to a system whose main feature is that it has very few.

@@ -1,0 +1,104 @@
+---
+title: 'Dedupe keys that survive the feed'
+description: 'The same article arrives four times with four different URLs. A hash of the normalized canonical URL is the only key that stays stable across all of them.'
+publishedAt: 2026-10-29
+author: 'profause'
+tags: ['rss', 'data-modelling', 'typescript']
+category: 'backend'
+draft: false
+---
+
+Aggregating an RSS feed looks like a `for` loop and turns into a data-modelling problem the
+first time you read the same post twice. Feed publishers rewrite URLs constantly — adding
+campaign parameters, switching between `http` and `https`, appending a trailing slash,
+serving an AMP variant at a different path. If any of those produce a new document, your
+collection grows duplicates forever and your reader sees the same headline from three
+"different" sources.
+
+## Normalize first, then hash
+
+The instinct is to dedupe on the URL as it arrived. That fails for the reason above: the URL
+is a transport detail, not an identity. Normalize it into a canonical form, _then_ derive the
+key:
+
+```ts
+export function canonicalize(raw: string): string {
+  const url = new URL(raw);
+  url.hash = '';
+  url.protocol = 'https:';
+  url.hostname = url.hostname.replace(/^www\./, '');
+  url.hostname = url.hostname.toLowerCase();
+  if ((url.protocol === 'https:' && url.port === '443') || url.port === '80') url.port = '';
+  for (const key of [...url.searchParams.keys()]) {
+    if (TRACKING_PARAMS.has(key.toLowerCase())) url.searchParams.delete(key);
+  }
+  url.searchParams.sort();
+  url.pathname = url.pathname.replace(/\/+$/, '') || '/';
+  return url.toString();
+}
+
+export const fingerprint = (canonicalUrl: string) =>
+  createHash('sha256').update(canonicalUrl).digest('hex');
+```
+
+Five decisions hide in those twelve lines, and each one is a claim about the web:
+
+- **Strip the fragment.** `#comments` identifies a place in a document, not the document.
+- **Force `https`.** Publishers migrate; the article does not move. Two items for one article
+  is the failure this prevents.
+- **Drop `www`.** Same argument. It is a DNS detail.
+- **Remove tracking parameters only, and keep the rest.** `utm_*`, `fbclid`, `gclid` and
+  friends are noise. But `?id=42` on a site that addresses articles by query string is the
+  article's _address_, and stripping it collapses unrelated posts into one.
+- **Sort the remaining parameters.** `?a=1&b=2` and `?b=2&a=1` are the same page; without
+  sorting they hash differently.
+
+The allowlist-vs-denylist choice is the one that matters. A denylist of tracking parameters
+is safe: worst case, one duplicate slips through. An allowlist is not: one forgotten
+parameter either merges unrelated articles or splits one.
+
+## Store both URLs
+
+The canonical form is a dedupe key, not a substitute for the original:
+
+| Field          | What it is                               | Used for                                |
+| -------------- | ---------------------------------------- | --------------------------------------- |
+| `originalUrl`  | exactly what the feed sent               | attribution and outbound links          |
+| `canonicalUrl` | normalized, unique across the collection | identity, dedupe, the fingerprint input |
+| `fingerprint`  | `sha256(canonicalUrl)`, lowercase hex    | the document id, so a re-run is a no-op |
+
+Keeping `originalUrl` is not sentimentality. The reader clicked a link that a publisher
+expects to receive traffic on; rewriting it to your normalized form can drop campaign
+attribution the publisher relies on, and it silently changes what the source said.
+
+## The tests that make it a guarantee
+
+A dedupe test that runs over one URL proves nothing. The useful test is a table of variants
+that must collapse to one key, and a table of near-misses that must not:
+
+```ts
+const collapses = [
+  'https://example.com/post',
+  'http://example.com/post',
+  'https://www.example.com/post',
+  'https://example.com/post/',
+  'https://example.com/post?utm_source=rss',
+  'https://example.com/post#comments',
+];
+
+const staysDistinct = ['https://example.com/post?id=42', 'https://example.com/post?id=43'];
+```
+
+The first list asserts one fingerprint; the second asserts two. Then the invariant goes one
+level up: writing the same canonical URL twice must create zero new documents, which is a
+property of the ingestion run, not of the string function. That is the test I would keep if
+I could keep only one, because it is the one that fails when someone adds an early `return`
+in the wrong place.
+
+## What still gets through
+
+Be honest about the boundary: an article republished under a different path, a feed that
+links to a syndication partner, and a site that rewrites slugs on migration all produce
+genuinely distinct canonical URLs. No string function fixes that. Dedupe by URL catches the
+mechanical duplicates — which is the overwhelming majority — and the rest is what an
+editorial queue is for: a human sees the near-duplicate pair and rejects one.
