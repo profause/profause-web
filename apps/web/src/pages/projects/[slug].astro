@@ -11,11 +11,12 @@ import { getCollection, render } from 'astro:content';
 import type { GetStaticPaths } from 'astro';
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import Prose from '../../components/Prose.astro';
+import { publishedProjects } from '../../lib/content';
 import { formatDate, toDateAttribute } from '../../lib/format';
 import { safeExternalUrl } from '../../lib/news';
 
 export const getStaticPaths = (async () => {
-  const projects = (await getCollection('projects')).filter((entry) => entry.data.draft !== true);
+  const projects = publishedProjects(await getCollection('projects'));
   return projects.map((entry) => ({ params: { slug: entry.id }, props: { entry } }));
 }) satisfies GetStaticPaths;
 

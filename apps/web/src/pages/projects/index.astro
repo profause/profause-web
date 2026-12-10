@@ -3,18 +3,15 @@
  * Projects index (P2-05). Drafts are excluded before rendering, so a draft has no
  * listing entry and no detail page; each card links to its detail route.
  *
- * Filtering and ordering are inline pending `src/lib/content/**` (L3, P3-02).
+ * The draft filter and the ordering come from `src/lib/content/**` (P3-02), so this
+ * listing and `[slug].astro` cannot disagree about what is published.
  */
 import { getCollection } from 'astro:content';
 import ProjectCard from '../../components/ProjectCard.astro';
+import { publishedProjects } from '../../lib/content';
 import BaseLayout from '../../layouts/BaseLayout.astro';
 
-const projects = (await getCollection('projects'))
-  .filter((entry) => entry.data.draft !== true)
-  .sort((a, b) => {
-    const featured = Number(b.data.featured) - Number(a.data.featured);
-    return featured !== 0 ? featured : b.data.startDate.getTime() - a.data.startDate.getTime();
-  });
+const projects = publishedProjects(await getCollection('projects'));
 ---
 
 <BaseLayout

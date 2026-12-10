@@ -3,15 +3,15 @@
  * Blog index (P2-06). Drafts are filtered before rendering and before sorting, so a
  * draft has neither a listing entry nor a route (`[slug].astro` filters as well).
  *
- * Filtering and ordering are inline pending `src/lib/content/**` (L3, P3-02).
+ * The draft filter and the ordering come from `src/lib/content/**` (P3-02), so this
+ * listing and `[slug].astro` cannot disagree about what is published.
  */
 import { getCollection } from 'astro:content';
 import ArticleCard from '../../components/ArticleCard.astro';
+import { publishedPosts } from '../../lib/content';
 import BaseLayout from '../../layouts/BaseLayout.astro';
 
-const articles = (await getCollection('blog'))
-  .filter((entry) => entry.data.draft !== true)
-  .sort((a, b) => b.data.publishedAt.getTime() - a.data.publishedAt.getTime());
+const articles = publishedPosts(await getCollection('blog'));
 ---
 
 <BaseLayout

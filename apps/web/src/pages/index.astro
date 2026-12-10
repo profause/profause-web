@@ -6,9 +6,10 @@
  * legitimately start empty (a fresh clone with no entries, or a branch where content
  * has not landed yet) and a heading followed by nothing reads as a broken page.
  *
- * Draft filtering and ordering are inline by instruction: `src/lib/content/**` (L3,
- * P3-02) owns the helpers and this page switches to them in one follow-up, so the
- * logic ends up in one place instead of two.
+ * What is published, and in what order, comes from `src/lib/content/**` (P3-02):
+ * `publishedPosts`/`publishedProjects` are the only place a draft is excluded, so this
+ * page cannot disagree with the blog index, the detail routes or the sitemap about
+ * which entries exist.
  */
 import { getCollection } from 'astro:content';
 import ArticleCard from '../components/ArticleCard.astro';
@@ -16,13 +17,12 @@ import NewsList from '../components/NewsList.astro';
 import ProjectCard from '../components/ProjectCard.astro';
 import Section from '../components/Section.astro';
 import BaseLayout from '../layouts/BaseLayout.astro';
+import { publishedPosts, publishedProjects } from '../lib/content';
 import { NEWS_FIXTURE } from '../data/news.fixture';
 import { selectPublicNews } from '../lib/news';
 import { SITE } from '../lib/site';
 
-const projects = (await getCollection('projects'))
-  .filter((entry) => entry.data.draft !== true)
-  .sort((a, b) => b.data.startDate.getTime() - a.data.startDate.getTime());
+const projects = publishedProjects(await getCollection('projects'));
 
 // Featured first; if nobody marked a project as featured yet, show the most recent
 // ones rather than an empty section on the site's front door.
@@ -32,10 +32,7 @@ const featuredProjects = (
     : projects
 ).slice(0, 2);
 
-const articles = (await getCollection('blog'))
-  .filter((entry) => entry.data.draft !== true)
-  .sort((a, b) => b.data.publishedAt.getTime() - a.data.publishedAt.getTime())
-  .slice(0, 3);
+const articles = publishedPosts(await getCollection('blog')).slice(0, 3);
 
 const news = selectPublicNews(NEWS_FIXTURE).slice(0, 3);
 ---
