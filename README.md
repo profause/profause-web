@@ -1,10 +1,12 @@
 # profause-web
 
 Personal engineering site: a statically generated Astro front end for articles, projects and
-curated engineering news, with a Firebase-backed review workflow and an admin dashboard.
+curated engineering news. Firebase collects and stores news; only items a human has published
+are public. There is **no authentication anywhere** — no sign-in, no accounts, no admin route —
+and editorial work happens through a local CLI, not a deployed dashboard (ADR-006).
 
-Status: **Phase 1 (foundation)**. The public site, content pipeline, admin dashboard and news
-ingestion land in Phases 2–6 — see `docs/BACKLOG.md`.
+Status: Phases 1–4 landed; Phase 4R removes Phase 4's authentication (owner decision,
+2026-12-10) and Phase 5 adds news ingestion — see `docs/BACKLOG.md`.
 
 - `PLAN.md` — product objective, phases, definition of done.
 - `docs/ARCHITECTURE.md` — boundaries, shared contracts (§5), environment contract (§6), ADRs.
@@ -86,25 +88,27 @@ to run hermetically on a machine with no browser installed.
 
 Every key is documented in `.env.example` (the only env file in git) and validated with zod:
 
-| Key                                                  | Scope              | Public         | Validated by                |
-| ---------------------------------------------------- | ------------------ | -------------- | --------------------------- |
-| `PUBLIC_FIREBASE_API_KEY` … `PUBLIC_FIREBASE_APP_ID` | `apps/web` build   | yes, by design | `apps/web/src/lib/env.ts`   |
-| `FUNCTIONS_ADMIN_EMAILS`                             | Functions runtime  | no             | `apps/functions/src/env.ts` |
-| `FIREBASE_SERVICE_ACCOUNT_JSON`                      | CI build step only | **no**         | CI, never `apps/web`        |
+| Key                             | Scope                    | Public | Validated by                             |
+| ------------------------------- | ------------------------ | ------ | ---------------------------------------- |
+| `FIREBASE_SERVICE_ACCOUNT_JSON` | CI build step, local CLI | **no** | CI / `tools/editorial`, never `apps/web` |
+| `EDITORIAL_OPERATOR`            | local CLI                | **no** | `tools/editorial`                        |
+| `FUNCTIONS_*` secrets           | Functions runtime        | **no** | Firebase Secret Manager                  |
 
-For local development copy `.env.example` to `apps/web/.env`; real credentials belong in your
-shell, in GitHub Secrets or in Firebase Secret Manager — never in the repository.
+`apps/web` has no runtime environment of its own: the site is static and reads git at build time,
+so there is no public Firebase config to supply. Real credentials belong in your shell, in GitHub
+Secrets or in Firebase Secret Manager — never in the repository.
 
 ## Directory map
 
 ```
-apps/web/            Astro app: public site + /admin (static output)
+apps/web/            Astro app: public site (static output, no admin routes)
 apps/functions/      Cloud Functions, bundled to lib/index.js with esbuild
-packages/shared/     types + zod schemas shared by web and functions
+tools/editorial/     local editorial CLI (Admin SDK) — never deployed
+packages/shared/     types + zod schemas shared by web, functions and the CLI
 docs/                ARCHITECTURE.md, BACKLOG.md (lead-owned)
 firebase.json        hosting, functions, firestore, storage, emulator ports
-firestore.rules      deny-by-default placeholder until P4-04
-storage.rules        deny-by-default placeholder until P4-05
+firestore.rules      published-only public reads, every client write denied
+storage.rules        public cover reads only, every client write denied
 ```
 
 ## Why `apps/functions` lists no workspace package
@@ -137,9 +141,9 @@ so a stale name breaks nothing today and misleads whoever trusts it later. Copy 
 `*-adminsdk-*.json` and any `*service-account*.json` / `*serviceaccount*.json` out of the
 repository.
 
-`.env.example` follows the same rule: the project id, auth domain and storage bucket name the real
-project, and only the API key, messaging sender id and app id stay `replace-me` placeholders. The
-keys, their scopes and how each is validated are in `docs/ARCHITECTURE.md` §6.
+`.env.example` follows the same rule: the project id and storage bucket name the real
+project, and no key is a real secret. The keys, their scopes and how each is validated are in
+`docs/ARCHITECTURE.md` §6.
 
 ```bash
 firebase emulators:start --only firestore --project profause-web
