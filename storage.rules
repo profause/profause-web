@@ -1,10 +1,41 @@
 rules_version = '2';
 
-// Phase 1 placeholder: deny everything by default (P1-08).
-// Real rules — admin-only writes, content-type and size limits, public reads
-// only for objects referenced by published content — land with P4-05.
+// Storage security rules for profause-web — P4-05.
+//
+// One layout, one rule: editorial cover images for news items live under
+// news/covers/{newsId}/, are written only by an administrator, and are limited to
+// image content types and 5 MB. Everything else in the bucket is denied to everybody.
+//
+// A known limitation, recorded in docs/FIREBASE.md §3: Storage rules cannot read
+// Firestore, so "public reads only for objects referenced by published content" is
+// approximated by the path. The cover of a *draft* is readable by anyone who knows its
+// URL; nothing else is readable at all. Tightening that needs a Function that copies a
+// cover to a public prefix on publish, which Phase 4 does not build.
 service firebase.storage {
   match /b/{bucket}/o {
+    function isAdmin() {
+      return request.auth != null && request.auth.token.get('admin', false) == true;
+    }
+
+    function isImage() {
+      return request.resource.contentType.matches('image/.*');
+    }
+
+    function withinSizeLimit() {
+      return request.resource.size <= 5 * 1024 * 1024;
+    }
+
+    match /news/covers/{newsId}/{fileName} {
+      // Public: a cover for published news is served to the public site.
+      allow read: if true;
+
+      // `create` and `update` carry the new object in request.resource; `delete` does not,
+      // so it cannot be judged by content type or size and is a separate rule.
+      allow create, update: if isAdmin() && isImage() && withinSizeLimit();
+      allow delete: if isAdmin();
+    }
+
+    // Default posture: no other path is readable or writable, including by an admin.
     match /{allPaths=**} {
       allow read, write: if false;
     }
