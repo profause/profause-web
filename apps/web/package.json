@@ -11,7 +11,8 @@
     "check": "astro check",
     "test": "vitest run",
     "test:rules": "vitest run --config vitest.rules.config.ts",
-    "render-gate": "node scripts/render-gate.mjs"
+    "render-gate": "node scripts/render-gate.mjs",
+    "check:browser": "node scripts/verify/browser.mjs"
   },
   "dependencies": {
     "@astrojs/mdx": "8.2.0",
@@ -25,7 +26,10 @@
   },
   "devDependencies": {
     "@astrojs/check": "0.9.12",
+    "@axe-core/playwright": "4.14.1",
     "@firebase/rules-unit-testing": "6.0.0",
+    "lighthouse": "13.8.0",
+    "playwright": "1.65.2",
     "typescript": "6.0.3",
     "vitest": "5.1.2"
   }

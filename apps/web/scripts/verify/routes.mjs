@@ -83,13 +83,21 @@ console.log(
 );
 
 // ADR-005: the public URL has no trailing slash, so the slash form must redirect once.
+// That redirect is `firebase.json`'s `trailingSlash: false`, not the app's: `astro
+// preview` does not implement it and answers 404. A 404 here is therefore SKIP, not a
+// pass and not a failure — the rule is asserted where the host config is, by the P1-08
+// test (`src/lib/contracts.test.ts`), and the browser pass runs against `astro preview`.
+// A 200 would be a real defect: two URLs for one page, no redirect.
 const slash = await fetch(`${baseUrl}/about/`, { redirect: 'manual' });
-const slashOk = slash.status === 301 || slash.status === 308;
-if (!slashOk) {
+const redirects = slash.status === 301 || slash.status === 308;
+const hostingHandled = slash.status === 404;
+if (!redirects && !hostingHandled) {
   failures += 1;
 }
+const slashVerdict = redirects ? 'PASS' : hostingHandled ? 'SKIP' : 'FAIL';
 console.log(
-  `${slashOk ? 'PASS' : 'FAIL'} ${slash.status} /about/ -> ${slash.headers.get('location') ?? 'none'}`,
+  `${slashVerdict} ${slash.status} /about/ -> ${slash.headers.get('location') ?? 'none'}` +
+    (hostingHandled ? ' (the hosting rule, not the app: asserted by the P1-08 test)' : ''),
 );
 
 if (failures > 0) {
