@@ -23,19 +23,15 @@ const { title, href, linkLabel = 'All', empty, isEmpty = false, id } = Astro.pro
     <h2 id={id ? `${id}-heading` : undefined} class="text-xl font-semibold tracking-tight">
       {title}
     </h2>
-    {
-      href !== undefined && (
-        <a href={href} class="text-sm no-underline hover:underline">
-          {linkLabel}
-        </a>
-      )
-    }
+    {href !== undefined && (
+      <a href={href} class="text-sm no-underline hover:underline">
+        {linkLabel}
+      </a>
+    )}
   </div>
-  {
-    isEmpty ? (
-      <p class="text-ink-muted max-w-prose text-sm">{empty ?? 'Nothing here yet.'}</p>
-    ) : (
-      <slot />
-    )
-  }
+  {isEmpty ? (
+    <p class="text-ink-muted max-w-prose text-sm">{empty ?? 'Nothing here yet.'}</p>
+  ) : (
+    <slot />
+  )}
 </section>

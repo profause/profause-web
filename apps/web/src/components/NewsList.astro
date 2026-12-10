@@ -24,42 +24,36 @@ const visible = items.filter(isPublicNewsItem);
 ---
 
 <ul class="m-0 flex list-none flex-col gap-4 p-0">
-  {
-    visible.map((item) => {
-      const href = safeExternalUrl(item.originalUrl) ?? safeExternalUrl(item.canonicalUrl);
-      return (
-        <li class="border-border bg-surface rounded-lg border p-4">
-          <h3 class="m-0 text-base font-semibold tracking-tight">
-            {href === null ? (
-              <span class="text-ink">{item.title}</span>
-            ) : (
-              <a
-                href={href}
-                rel="noopener noreferrer"
-                class="text-ink no-underline hover:underline"
-              >
-                {item.title}
-              </a>
-            )}
-          </h3>
-          <p class="text-ink-muted mt-1 mb-2 text-sm">{displaySummary(item)}</p>
-          <p class="text-ink-muted m-0 flex flex-wrap items-center gap-2 text-xs">
-            <span>via {item.sourceName}</span>
-            <span aria-hidden="true">·</span>
-            <time datetime={toDateAttribute(item.publishedAt)}>
-              {formatShortDate(item.publishedAt)}
-            </time>
-            <span aria-hidden="true">·</span>
-            <span>{item.category}</span>
-            {href === null && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span>link unavailable</span>
-              </>
-            )}
-          </p>
-        </li>
-      );
-    })
-  }
+  {visible.map((item) => {
+    const href = safeExternalUrl(item.originalUrl) ?? safeExternalUrl(item.canonicalUrl);
+    return (
+      <li class="border-border bg-surface rounded-lg border p-4">
+        <h3 class="m-0 text-base font-semibold tracking-tight">
+          {href === null ? (
+            <span class="text-ink">{item.title}</span>
+          ) : (
+            <a href={href} rel="noopener noreferrer" class="text-ink no-underline hover:underline">
+              {item.title}
+            </a>
+          )}
+        </h3>
+        <p class="text-ink-muted mt-1 mb-2 text-sm">{displaySummary(item)}</p>
+        <p class="text-ink-muted m-0 flex flex-wrap items-center gap-2 text-xs">
+          <span>via {item.sourceName}</span>
+          <span aria-hidden="true">·</span>
+          <time datetime={toDateAttribute(item.publishedAt)}>
+            {formatShortDate(item.publishedAt)}
+          </time>
+          <span aria-hidden="true">·</span>
+          <span>{item.category}</span>
+          {href === null && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span>link unavailable</span>
+            </>
+          )}
+        </p>
+      </li>
+    );
+  })}
 </ul>

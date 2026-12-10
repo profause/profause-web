@@ -26,9 +26,10 @@ const projects = (await getCollection('projects'))
 
 // Featured first; if nobody marked a project as featured yet, show the most recent
 // ones rather than an empty section on the site's front door.
-const featuredProjects = (projects.some((entry) => entry.data.featured)
-  ? projects.filter((entry) => entry.data.featured)
-  : projects
+const featuredProjects = (
+  projects.some((entry) => entry.data.featured)
+    ? projects.filter((entry) => entry.data.featured)
+    : projects
 ).slice(0, 2);
 
 const articles = (await getCollection('blog'))
@@ -43,9 +44,15 @@ const news = selectPublicNews(NEWS_FIXTURE).slice(0, 3);
   <h1 class="max-w-prose text-4xl font-semibold tracking-tight sm:text-5xl">{SITE.name}</h1>
   <p class="text-ink-muted mt-4 max-w-prose text-lg">{SITE.description}</p>
   <p class="mt-6 flex flex-wrap gap-4 text-sm">
-    <a href="/blog" class="no-underline hover:underline">Read the blog</a>
-    <a href="/projects" class="no-underline hover:underline">See the projects</a>
-    <a href="/news" class="no-underline hover:underline">Curated news</a>
+    <a href="/blog" class="no-underline hover:underline">
+      Read the blog
+    </a>
+    <a href="/projects" class="no-underline hover:underline">
+      See the projects
+    </a>
+    <a href="/news" class="no-underline hover:underline">
+      Curated news
+    </a>
   </p>
 
   <Section
@@ -57,20 +64,18 @@ const news = selectPublicNews(NEWS_FIXTURE).slice(0, 3);
     empty="No projects published yet."
   >
     <ul class="m-0 grid list-none gap-4 p-0 sm:grid-cols-2">
-      {
-        featuredProjects.map((entry) => (
-          <li>
-            <ProjectCard
-              title={entry.data.title}
-              summary={entry.data.summary}
-              stack={entry.data.stack}
-              href={`/projects/${entry.id}`}
-              repoUrl={entry.data.repoUrl}
-              liveUrl={entry.data.liveUrl}
-            />
-          </li>
-        ))
-      }
+      {featuredProjects.map((entry) => (
+        <li>
+          <ProjectCard
+            title={entry.data.title}
+            summary={entry.data.summary}
+            stack={entry.data.stack}
+            href={`/projects/${entry.id}`}
+            repoUrl={entry.data.repoUrl}
+            liveUrl={entry.data.liveUrl}
+          />
+        </li>
+      ))}
     </ul>
   </Section>
 
@@ -82,18 +87,16 @@ const news = selectPublicNews(NEWS_FIXTURE).slice(0, 3);
     isEmpty={articles.length === 0}
     empty="No articles published yet."
   >
-    {
-      articles.map((entry) => (
-        <ArticleCard
-          title={entry.data.title}
-          description={entry.data.description}
-          href={`/blog/${entry.id}`}
-          publishedAt={entry.data.publishedAt}
-          category={entry.data.category}
-          tags={entry.data.tags}
-        />
-      ))
-    }
+    {articles.map((entry) => (
+      <ArticleCard
+        title={entry.data.title}
+        description={entry.data.description}
+        href={`/blog/${entry.id}`}
+        publishedAt={entry.data.publishedAt}
+        category={entry.data.category}
+        tags={entry.data.tags}
+      />
+    ))}
   </Section>
 
   <Section

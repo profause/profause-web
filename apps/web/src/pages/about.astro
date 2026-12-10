@@ -12,33 +12,29 @@ import { ABOUT } from '../data/about';
   <p class="text-ink-muted mt-4 max-w-prose text-lg">{ABOUT.intro}</p>
 
   <dl class="border-border mt-8 grid gap-x-6 gap-y-2 border-y py-4 text-sm sm:grid-cols-[10rem_1fr]">
-    {
-      ABOUT.facts.map((fact) => (
-        <>
-          <dt class="text-ink-muted m-0 font-medium">{fact.label}</dt>
-          <dd class="m-0">{fact.value}</dd>
-        </>
-      ))
-    }
+    {ABOUT.facts.map((fact) => (
+      <>
+        <dt class="text-ink-muted m-0 font-medium">{fact.label}</dt>
+        <dd class="m-0">{fact.value}</dd>
+      </>
+    ))}
   </dl>
 
-  {
-    ABOUT.sections.map((section) => (
-      <section class="mt-10" aria-labelledby={`about-${section.id}`}>
-        <h2 id={`about-${section.id}`} class="text-xl font-semibold tracking-tight">
-          {section.heading}
-        </h2>
-        {section.paragraphs.map((paragraph) => (
-          <p class="text-ink-muted mt-3 max-w-prose">{paragraph}</p>
-        ))}
-        {section.points !== undefined && section.points.length > 0 && (
-          <ul class="text-ink-muted mt-3 max-w-prose list-disc space-y-1 pl-5">
-            {section.points.map((point) => (
-              <li>{point}</li>
-            ))}
-          </ul>
-        )}
-      </section>
-    ))
-  }
+  {ABOUT.sections.map((section) => (
+    <section class="mt-10" aria-labelledby={`about-${section.id}`}>
+      <h2 id={`about-${section.id}`} class="text-xl font-semibold tracking-tight">
+        {section.heading}
+      </h2>
+      {section.paragraphs.map((paragraph) => (
+        <p class="text-ink-muted mt-3 max-w-prose">{paragraph}</p>
+      ))}
+      {section.points !== undefined && section.points.length > 0 && (
+        <ul class="text-ink-muted mt-3 max-w-prose list-disc space-y-1 pl-5">
+          {section.points.map((point) => (
+            <li>{point}</li>
+          ))}
+        </ul>
+      )}
+    </section>
+  ))}
 </BaseLayout>

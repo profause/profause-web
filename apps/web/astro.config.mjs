@@ -1,6 +1,7 @@
 // @ts-check
 import { defineConfig } from 'astro/config';
 import mdx from '@astrojs/mdx';
+import sitemap from '@astrojs/sitemap';
 import tailwindcss from '@tailwindcss/vite';
 import { loadEnv } from 'vite';
 import { parsePublicEnv } from './src/lib/env';
@@ -17,6 +18,11 @@ parsePublicEnv({ ...fileEnv, ...process.env });
 export default defineConfig({
   // Static generation is an architectural constraint (docs/ARCHITECTURE.md §1, ADR-001).
   output: 'static',
+  // The owner's apex domain (decision, 2026-12-10). `Astro.site` is what every
+  // canonical, `og:url` and sitemap entry is derived from (P2-08), so it is set
+  // before any of them are written. No trailing slash: `new URL('/about', site)`
+  // then reads the same as the URL hosting serves.
+  site: 'https://profause.online',
   // Hosting answers extensionless URLs with no trailing slash (firebase.json:
   // cleanUrls + trailingSlash: false). `build.format: 'directory'` emits
   // `route/index.html`, which hosting serves at `/route`, and `Astro.url.pathname`
@@ -27,9 +33,17 @@ export default defineConfig({
   // Phase 2 nav links).
   trailingSlash: 'never',
   build: { format: 'directory' },
-  // MDX is the authoring format for articles and projects (docs/ARCHITECTURE.md
-  // §1–§2), so the integration is what lets `src/content/**` carry `.mdx` entries.
-  integrations: [mdx()],
+  integrations: [
+    // MDX is the authoring format for articles and projects (docs/ARCHITECTURE.md
+    // §1–§2), so the integration is what lets `src/content/**` carry `.mdx` entries.
+    mdx(),
+    // The sitemap is derived from the pages the build actually emitted, not from a
+    // hand-kept route list that drifts the first time a route is added (P2-08). The
+    // `404` route is excluded by the integration.
+    sitemap({
+      filter: (page) => !page.endsWith('/404'),
+    }),
+  ],
   vite: {
     plugins: [tailwindcss()],
   },

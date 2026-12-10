@@ -20,20 +20,20 @@ const headingId = `article-${href.replace(/\W+/g, '-')}`;
 
 <article class="border-border border-b py-5 first:pt-0 last:border-b-0" aria-labelledby={headingId}>
   <h3 id={headingId} class="text-lg font-semibold tracking-tight">
-    <a href={href} class="text-ink no-underline hover:underline">{title}</a>
+    <a href={href} class="text-ink no-underline hover:underline">
+      {title}
+    </a>
   </h3>
   <p class="text-ink-muted mt-1 mb-2 text-sm">{description}</p>
   <p class="text-ink-muted m-0 flex flex-wrap items-center gap-2 text-xs">
     <time datetime={toDateAttribute(publishedAt)}>{formatShortDate(publishedAt)}</time>
     {category !== undefined && category !== '' && <span aria-hidden="true">·</span>}
     {category !== undefined && category !== '' && <span>{category}</span>}
-    {
-      tags.length > 0 && (
-        <>
-          <span aria-hidden="true">·</span>
-          <span>{tags.join(', ')}</span>
-        </>
-      )
-    }
+    {tags.length > 0 && (
+      <>
+        <span aria-hidden="true">·</span>
+        <span>{tags.join(', ')}</span>
+      </>
+    )}
   </p>
 </article>

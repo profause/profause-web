@@ -70,7 +70,8 @@ export const NEWS_FIXTURE: readonly NewsItem[] = [
     ...base,
     id: 'news_004',
     title: 'Firestore adds native vector search',
-    description: 'K-nearest-neighbour queries are available on composite indexes without a third party.',
+    description:
+      'K-nearest-neighbour queries are available on composite indexes without a third party.',
     originalUrl: 'https://firebase.blog/posts/2026/11/firestore-vector-search/',
     canonicalUrl: 'https://firebase.blog/posts/2026/11/firestore-vector-search',
     fingerprint: '4'.repeat(64),

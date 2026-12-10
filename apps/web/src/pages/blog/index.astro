@@ -23,22 +23,20 @@ const articles = (await getCollection('blog'))
     Notes on problems I have actually hit, written the way I would have wanted to find them.
   </p>
 
-  {
-    articles.length === 0 ? (
-      <p class="text-ink-muted mt-10 max-w-prose">No articles published yet.</p>
-    ) : (
-      <div class="mt-8 max-w-prose">
-        {articles.map((entry) => (
-          <ArticleCard
-            title={entry.data.title}
-            description={entry.data.description}
-            href={`/blog/${entry.id}`}
-            publishedAt={entry.data.publishedAt}
-            category={entry.data.category}
-            tags={entry.data.tags}
-          />
-        ))}
-      </div>
-    )
-  }
+  {articles.length === 0 ? (
+    <p class="text-ink-muted mt-10 max-w-prose">No articles published yet.</p>
+  ) : (
+    <div class="mt-8 max-w-prose">
+      {articles.map((entry) => (
+        <ArticleCard
+          title={entry.data.title}
+          description={entry.data.description}
+          href={`/blog/${entry.id}`}
+          publishedAt={entry.data.publishedAt}
+          category={entry.data.category}
+          tags={entry.data.tags}
+        />
+      ))}
+    </div>
+  )}
 </BaseLayout>

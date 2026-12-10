@@ -26,24 +26,22 @@ const projects = (await getCollection('projects'))
     Each write-up states the constraint that shaped the build, not just the stack.
   </p>
 
-  {
-    projects.length === 0 ? (
-      <p class="text-ink-muted mt-10 max-w-prose">No projects published yet.</p>
-    ) : (
-      <ul class="m-0 mt-8 grid list-none gap-4 p-0 sm:grid-cols-2">
-        {projects.map((entry) => (
-          <li>
-            <ProjectCard
-              title={entry.data.title}
-              summary={entry.data.summary}
-              stack={entry.data.stack}
-              href={`/projects/${entry.id}`}
-              repoUrl={entry.data.repoUrl}
-              liveUrl={entry.data.liveUrl}
-            />
-          </li>
-        ))}
-      </ul>
-    )
-  }
+  {projects.length === 0 ? (
+    <p class="text-ink-muted mt-10 max-w-prose">No projects published yet.</p>
+  ) : (
+    <ul class="m-0 mt-8 grid list-none gap-4 p-0 sm:grid-cols-2">
+      {projects.map((entry) => (
+        <li>
+          <ProjectCard
+            title={entry.data.title}
+            summary={entry.data.summary}
+            stack={entry.data.stack}
+            href={`/projects/${entry.id}`}
+            repoUrl={entry.data.repoUrl}
+            liveUrl={entry.data.liveUrl}
+          />
+        </li>
+      ))}
+    </ul>
+  )}
 </BaseLayout>

@@ -1,0 +1,9 @@
+# profause-web — https://profause.online
+User-agent: *
+Allow: /
+
+# The 404 route and the admin dashboard are not content.
+Disallow: /admin
+Disallow: /404
+
+Sitemap: https://profause.online/sitemap-index.xml

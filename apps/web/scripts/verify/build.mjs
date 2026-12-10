@@ -94,13 +94,19 @@ for (const [collection, route] of Object.entries(PAGES)) {
   check(
     `${collection}: no draft entry has a page`,
     drafts.every((entry) => !builtIds.includes(entry.id)),
-    drafts.length === 0 ? 'no drafts present to test with' : `drafts: ${drafts.map((entry) => entry.id).join(', ')}`,
+    drafts.length === 0
+      ? 'no drafts present to test with'
+      : `drafts: ${drafts.map((entry) => entry.id).join(', ')}`,
   );
 
   // 2. Draft titles must not leak into a listing.
   const listingHtml = indexHtml.get(`${route}/index.html`) ?? '';
   const leaked = drafts.filter((entry) => entry.title !== '' && listingHtml.includes(entry.title));
-  check(`${collection}: no draft title appears on the index`, leaked.length === 0, leaked.map((entry) => entry.title).join(', '));
+  check(
+    `${collection}: no draft title appears on the index`,
+    leaked.length === 0,
+    leaked.map((entry) => entry.title).join(', '),
+  );
 }
 
 // 3. TOC anchors resolve.
@@ -114,9 +120,17 @@ for (const page of articlePages) {
   const hrefs = [...tocSection.matchAll(/href="#([^"]+)"/g)].map((match) => match[1]);
   const missing = hrefs.filter((slug) => !html.includes(`id="${slug}"`));
   tocLinksChecked += hrefs.length;
-  check(`${page}: every TOC link has a target (${hrefs.length})`, hrefs.length > 0 && missing.length === 0, missing.join(', '));
+  check(
+    `${page}: every TOC link has a target (${hrefs.length})`,
+    hrefs.length > 0 && missing.length === 0,
+    missing.join(', '),
+  );
 }
-check('at least one TOC was parsed (a pass here must not mean zero links)', tocLinksChecked > 0, `${tocLinksChecked} links`);
+check(
+  'at least one TOC was parsed (a pass here must not mean zero links)',
+  tocLinksChecked > 0,
+  `${tocLinksChecked} links`,
+);
 
 // 4. Unique title and description per page.
 const titles = new Map();
@@ -138,11 +152,17 @@ const duplicateTitles = [...titles].filter(([title, pages]) => title !== '' && p
 const duplicateDescriptions = [...descriptions].filter(
   ([description, pages]) => description !== '' && pages.length > 1,
 );
-check('every page has a unique title', duplicateTitles.length === 0, duplicateTitles.map(([title, pages]) => `"${title}" on ${pages.join(' + ')}`).join('; '));
+check(
+  'every page has a unique title',
+  duplicateTitles.length === 0,
+  duplicateTitles.map(([title, pages]) => `"${title}" on ${pages.join(' + ')}`).join('; '),
+);
 check(
   'every page has a unique description',
   duplicateDescriptions.length === 0,
-  duplicateDescriptions.map(([description, pages]) => `"${description.slice(0, 40)}…" on ${pages.join(' + ')}`).join('; '),
+  duplicateDescriptions
+    .map(([description, pages]) => `"${description.slice(0, 40)}…" on ${pages.join(' + ')}`)
+    .join('; '),
 );
 
 // 5. Article metadata.
@@ -151,7 +171,110 @@ for (const page of articlePages) {
   const hasDate = /<time datetime="\d{4}-\d{2}-\d{2}"/.test(html);
   const hasAuthor = /<span>profause<\/span>/.test(html);
   const hasReadingTime = /\d+ min read/.test(html);
-  check(`${page}: date, author and reading time are present`, hasDate && hasAuthor && hasReadingTime, `date=${hasDate} author=${hasAuthor} reading=${hasReadingTime}`);
+  check(
+    `${page}: date, author and reading time are present`,
+    hasDate && hasAuthor && hasReadingTime,
+    `date=${hasDate} author=${hasAuthor} reading=${hasReadingTime}`,
+  );
+}
+
+// 6. Canonicals and Open Graph URLs (P2-08). Derived from the file path, so a page
+// that emits a wrong URL is caught rather than a page that emits the same wrong one
+// after the layout and the check share a bug.
+const sitemapFiles = walk(distDir, (name) => /^sitemap.*\.xml$/.test(name));
+const sitemapUrls = new Set();
+for (const file of sitemapFiles) {
+  for (const match of readFileSync(file, 'utf8').matchAll(/<loc>([^<]+)<\/loc>/g)) {
+    sitemapUrls.add(match[1]);
+  }
+}
+check(
+  'a sitemap was emitted',
+  sitemapFiles.length > 0,
+  sitemapFiles.map((file) => relative(distDir, file)).join(', '),
+);
+check(
+  'the sitemap lists routes (a pass must not mean an empty file)',
+  sitemapUrls.size > 0,
+  `${sitemapUrls.size} URLs`,
+);
+
+const pageRoutes = builtPages
+  .filter((page) => page !== '404.html')
+  .map((page) => {
+    const route = page.replace(/index\.html$/, '').replace(/\/$/, '');
+    return route === '' ? '/' : `/${route}`;
+  });
+
+for (const route of pageRoutes) {
+  const page = route === '/' ? 'index.html' : `${route.slice(1)}/index.html`;
+  const html = indexHtml.get(page) ?? '';
+  const canonical = /<link rel="canonical" href="([^"]+)"/.exec(html)?.[1] ?? '';
+  const ogUrl = /<meta property="og:url" content="([^"]+)"/.exec(html)?.[1] ?? '';
+  const expected = `https://profause.online${route}`;
+  check(`${route}: canonical is the served URL`, canonical === expected, canonical || 'missing');
+  check(`${route}: og:url matches the canonical`, ogUrl === canonical, ogUrl || 'missing');
+  check(`${route}: no canonical ends in .html`, !canonical.endsWith('.html'), canonical);
+  check(`${route}: is listed in the sitemap`, sitemapUrls.has(expected), expected);
+}
+
+// 7. The 404 page must be indexable-never and canonical-free.
+{
+  const html = indexHtml.get('404.html') ?? '';
+  check('404: is marked noindex', /<meta name="robots" content="noindex"/.test(html));
+  check('404: emits no canonical', !/<link rel="canonical"/.test(html));
+  check('404: is not in the sitemap', ![...sitemapUrls].some((url) => url.endsWith('/404')));
+}
+
+// 8. The Open Graph image exists in the build at the URL the pages point at.
+{
+  const ogImage =
+    /<meta property="og:image" content="([^"]+)"/.exec(indexHtml.get('index.html') ?? '')?.[1] ??
+    '';
+  const imageFile = join(distDir, ogImage.replace('https://profause.online/', ''));
+  check(
+    'og:image is an absolute URL on the site origin',
+    ogImage === 'https://profause.online/og-default.png',
+    ogImage || 'missing',
+  );
+  check(
+    'the og:image file exists in the build',
+    (() => {
+      try {
+        return statSync(imageFile).size > 1000;
+      } catch {
+        return false;
+      }
+    })(),
+    imageFile,
+  );
+}
+
+// 9. Article structured data parses and describes an Article.
+for (const page of articlePages) {
+  const html = indexHtml.get(page) ?? '';
+  const raw = /<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(html)?.[1] ?? '';
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (error) {
+    parsed = undefined;
+    check(`${page}: JSON-LD parses`, false, String(error));
+  }
+  if (parsed !== undefined) {
+    check(
+      `${page}: JSON-LD is an Article with a published date and author`,
+      parsed['@type'] === 'Article' &&
+        typeof parsed.datePublished === 'string' &&
+        parsed.author?.name,
+      `${parsed['@type']} ${parsed.datePublished}`,
+    );
+    check(
+      `${page}: JSON-LD url matches the canonical`,
+      parsed.url === /<link rel="canonical" href="([^"]+)"/.exec(html)?.[1],
+      parsed.url,
+    );
+  }
 }
 
 console.log(

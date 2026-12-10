@@ -36,40 +36,34 @@ const period =
       <p class="text-ink-muted mt-3 text-lg">{entry.data.summary}</p>
       <p class="text-ink-muted mt-3 flex flex-wrap items-center gap-2 text-sm">
         <time datetime={toDateAttribute(entry.data.startDate)}>{period}</time>
-        {
-          entry.data.featured && (
-            <>
-              <span aria-hidden="true">·</span>
-              <span>Featured</span>
-            </>
-          )
-        }
+        {entry.data.featured && (
+          <>
+            <span aria-hidden="true">·</span>
+            <span>Featured</span>
+          </>
+        )}
       </p>
-      {
-        entry.data.stack.length > 0 && (
-          <ul class="m-0 mt-4 flex list-none flex-wrap gap-1 p-0 text-xs">
-            {entry.data.stack.map((item) => (
-              <li class="border-border text-ink-muted rounded-full border px-2 py-0.5">{item}</li>
-            ))}
-          </ul>
-        )
-      }
-      {
-        (repo !== null || live !== null) && (
-          <p class="mt-4 flex flex-wrap gap-4 text-sm">
-            {live !== null && (
-              <a href={live} rel="noopener noreferrer" class="no-underline hover:underline">
-                Live site
-              </a>
-            )}
-            {repo !== null && (
-              <a href={repo} rel="noopener noreferrer" class="no-underline hover:underline">
-                Source
-              </a>
-            )}
-          </p>
-        )
-      }
+      {entry.data.stack.length > 0 && (
+        <ul class="m-0 mt-4 flex list-none flex-wrap gap-1 p-0 text-xs">
+          {entry.data.stack.map((item) => (
+            <li class="border-border text-ink-muted rounded-full border px-2 py-0.5">{item}</li>
+          ))}
+        </ul>
+      )}
+      {(repo !== null || live !== null) && (
+        <p class="mt-4 flex flex-wrap gap-4 text-sm">
+          {live !== null && (
+            <a href={live} rel="noopener noreferrer" class="no-underline hover:underline">
+              Live site
+            </a>
+          )}
+          {repo !== null && (
+            <a href={repo} rel="noopener noreferrer" class="no-underline hover:underline">
+              Source
+            </a>
+          )}
+        </p>
+      )}
     </header>
 
     <div class="mt-8">
@@ -79,7 +73,9 @@ const period =
     </div>
 
     <p class="text-ink-muted mt-12 text-sm">
-      <a href="/projects" class="no-underline hover:underline">← All projects</a>
+      <a href="/projects" class="no-underline hover:underline">
+        ← All projects
+      </a>
     </p>
   </article>
 </BaseLayout>

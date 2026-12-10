@@ -17,6 +17,7 @@ import type { GetStaticPaths } from 'astro';
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import Prose from '../../components/Prose.astro';
 import { formatDate, toDateAttribute } from '../../lib/format';
+import { articleJsonLd } from '../../lib/seo';
 
 export const getStaticPaths = (async () => {
   const articles = (await getCollection('blog')).filter((entry) => entry.data.draft !== true);
@@ -32,7 +33,12 @@ const words = (entry.body ?? '').trim().split(/\s+/).filter(Boolean).length;
 const readingMinutes = Math.max(1, Math.ceil(words / 200));
 ---
 
-<BaseLayout title={entry.data.title} description={entry.data.description}>
+<BaseLayout
+  title={entry.data.title}
+  description={entry.data.description}
+  ogType="article"
+  jsonLd={articleJsonLd(entry, Astro.url.pathname)}
+>
   <article>
     <header class="max-w-prose">
       <h1 class="text-3xl font-semibold tracking-tight sm:text-4xl">{entry.data.title}</h1>
@@ -43,57 +49,48 @@ const readingMinutes = Math.max(1, Math.ceil(words / 200));
         <time datetime={toDateAttribute(entry.data.publishedAt)}>
           {formatDate(entry.data.publishedAt)}
         </time>
-        {
-          entry.data.updatedAt !== undefined && (
-            <>
-              <span aria-hidden="true">·</span>
-              <span>
-                Updated{' '}
-                <time datetime={toDateAttribute(entry.data.updatedAt)}>
-                  {formatDate(entry.data.updatedAt)}
-                </time>
-              </span>
-            </>
-          )
-        }
+        {entry.data.updatedAt !== undefined && (
+          <>
+            <span aria-hidden="true">·</span>
+            <span>
+              Updated{' '}
+              <time datetime={toDateAttribute(entry.data.updatedAt)}>
+                {formatDate(entry.data.updatedAt)}
+              </time>
+            </span>
+          </>
+        )}
         <span aria-hidden="true">·</span>
         <span>{readingMinutes} min read</span>
       </p>
       <p class="text-ink-muted mt-2 flex flex-wrap items-center gap-2 text-xs">
         <span>{entry.data.category}</span>
-        {
-          entry.data.tags.length > 0 && (
-            <>
-              <span aria-hidden="true">·</span>
-              <span>{entry.data.tags.join(', ')}</span>
-            </>
-          )
-        }
+        {entry.data.tags.length > 0 && (
+          <>
+            <span aria-hidden="true">·</span>
+            <span>{entry.data.tags.join(', ')}</span>
+          </>
+        )}
       </p>
     </header>
 
     <div class="mt-8 gap-10 lg:grid lg:grid-cols-[minmax(0,1fr)_16rem]">
-      {
-        toc.length > 1 && (
-          <nav
-            class="mb-8 lg:col-start-2 lg:row-start-1 lg:mb-0"
-            aria-labelledby="toc-heading"
-          >
-            <h2 id="toc-heading" class="text-ink-muted text-sm font-semibold tracking-wide uppercase">
-              On this page
-            </h2>
-            <ol class="mt-2 mb-0 list-none space-y-1 p-0 text-sm">
-              {toc.map((heading) => (
-                <li class={heading.depth === 3 ? 'pl-3' : undefined}>
-                  <a href={`#${heading.slug}`} class="text-ink-muted no-underline hover:underline">
-                    {heading.text}
-                  </a>
-                </li>
-              ))}
-            </ol>
-          </nav>
-        )
-      }
+      {toc.length > 1 && (
+        <nav class="mb-8 lg:col-start-2 lg:row-start-1 lg:mb-0" aria-labelledby="toc-heading">
+          <h2 id="toc-heading" class="text-ink-muted text-sm font-semibold tracking-wide uppercase">
+            On this page
+          </h2>
+          <ol class="mt-2 mb-0 list-none space-y-1 p-0 text-sm">
+            {toc.map((heading) => (
+              <li class={heading.depth === 3 ? 'pl-3' : undefined}>
+                <a href={`#${heading.slug}`} class="text-ink-muted no-underline hover:underline">
+                  {heading.text}
+                </a>
+              </li>
+            ))}
+          </ol>
+        </nav>
+      )}
       <div class="min-w-0 lg:col-start-1 lg:row-start-1">
         <Prose>
           <Content />
@@ -102,7 +99,9 @@ const readingMinutes = Math.max(1, Math.ceil(words / 200));
     </div>
 
     <p class="text-ink-muted mt-12 text-sm">
-      <a href="/blog" class="no-underline hover:underline">← All articles</a>
+      <a href="/blog" class="no-underline hover:underline">
+        ← All articles
+      </a>
     </p>
   </article>
 </BaseLayout>
