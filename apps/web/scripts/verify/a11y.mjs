@@ -8,8 +8,9 @@
  * critical/serious violation. The `color-contrast` rule is reported separately so a
  * "0 critical" result cannot hide a contrast regression behind an unrelated rule.
  *
- * Requires `playwright` and `@axe-core/playwright` installed locally (they are not
- * in package.json; see the Phase 2 report).
+ * Requires `playwright` and `@axe-core/playwright`, which are exact-pinned
+ * `devDependencies` of `apps/web`; the browser itself comes from
+ * `npx playwright install chromium` (README, "Browser checks").
  */
 import { AxeBuilder } from '@axe-core/playwright';
 import { chromium } from 'playwright';
