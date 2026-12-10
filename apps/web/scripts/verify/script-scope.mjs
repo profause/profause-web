@@ -10,12 +10,13 @@
  */
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { SITE_ORIGIN } from './site.mjs';
 
 /** Prose in a script tag, by name. Everything else is scanned, including types nobody has thought of. */
 export const PROSE_SCRIPT_TYPES = new Set(['application/ld+json']);
 
-/** The site's own origin: the fourth spelling of it in the gate, kept local and literal (F50 unifies them). */
-export const SITE_ORIGIN = 'https://profause.online';
+/** The site's own origin: one spelling for the whole gate (F50). */
+export { SITE_ORIGIN } from './site.mjs';
 
 /** One `<script>` tag's attributes as lowercase name → value, a bare name mapping to `''`. */
 export function parseAttrs(attrs) {

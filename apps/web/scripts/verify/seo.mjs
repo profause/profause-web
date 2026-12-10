@@ -15,7 +15,7 @@ import { join, relative } from 'node:path';
 
 const baseUrl = process.argv[2] ?? 'http://127.0.0.1:5050';
 const distDir = 'apps/web/dist';
-const SITE = 'https://profause.online';
+import { SITE_ORIGIN as SITE } from './site.mjs';
 
 function walk(dir, predicate = () => true) {
   const found = [];

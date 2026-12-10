@@ -26,6 +26,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { keystaticChecks } from './keystatic.mjs';
 import { scriptScopeChecks } from './script-scope.mjs';
+import { SITE_ORIGIN } from './site.mjs';
 
 const distDir = process.argv[2] ?? 'apps/web/dist';
 const contentDir = process.argv[3] ?? 'apps/web/src/content';
@@ -305,7 +306,7 @@ for (const route of pageRoutes) {
   const html = indexHtml.get(page) ?? '';
   const canonical = /<link rel="canonical" href="([^"]+)"/.exec(html)?.[1] ?? '';
   const ogUrl = /<meta property="og:url" content="([^"]+)"/.exec(html)?.[1] ?? '';
-  const expected = `https://profause.online${route}`;
+  const expected = `${SITE_ORIGIN}${route}`;
   check(`${route}: canonical is the served URL`, canonical === expected, canonical || 'missing');
   check(`${route}: og:url matches the canonical`, ogUrl === canonical, ogUrl || 'missing');
   check(`${route}: no canonical ends in .html`, !canonical.endsWith('.html'), canonical);
@@ -360,10 +361,10 @@ for (const route of pageRoutes) {
   const ogImage =
     /<meta property="og:image" content="([^"]+)"/.exec(indexHtml.get('index.html') ?? '')?.[1] ??
     '';
-  const imageFile = join(distDir, ogImage.replace('https://profause.online/', ''));
+  const imageFile = join(distDir, ogImage.replace(`${SITE_ORIGIN}/`, ''));
   check(
     'og:image is an absolute URL on the site origin',
-    ogImage === 'https://profause.online/og-default.png',
+    ogImage === `${SITE_ORIGIN}/og-default.png`,
     ogImage || 'missing',
   );
   check(
