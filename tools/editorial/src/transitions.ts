@@ -55,10 +55,15 @@ export class SlugError extends Error {
  * `publish` event records. Returning both here keeps that overwrite in one function with
  * the slug.
  */
-export function publishFields(slug: string, at: string): { status: 'published'; slug: string; publishedAt: string } {
+export function publishFields(
+  slug: string,
+  at: string,
+): { status: 'published'; slug: string; publishedAt: string } {
   const trimmed = slug.trim();
   if (trimmed === '') {
-    throw new SlugError('publish needs a slug: a published item without one has no URL (invariant 3)');
+    throw new SlugError(
+      'publish needs a slug: a published item without one has no URL (invariant 3)',
+    );
   }
   return { status: 'published', slug: trimmed, publishedAt: at };
 }

@@ -1,11 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { TRANSITIONS, SlugError, TransitionError, nextStatus, publishFields } from '../src/transitions.js';
+import {
+  TRANSITIONS,
+  SlugError,
+  TransitionError,
+  nextStatus,
+  publishFields,
+} from '../src/transitions.js';
 
 describe('the transition table', () => {
   it('approves only from pending_review, naming the allowed status in the refusal', () => {
     expect(nextStatus('approve', 'pending_review')).toBe('approved');
     expect(() => nextStatus('approve', 'approved')).toThrow(TransitionError);
-    expect(() => nextStatus('approve', 'approved')).toThrow(/cannot approve an item in "approved"; approve is allowed from "pending_review"/);
+    expect(() => nextStatus('approve', 'approved')).toThrow(
+      /cannot approve an item in "approved"; approve is allowed from "pending_review"/,
+    );
   });
 
   it('refuses to publish anything that is not approved', () => {
@@ -19,12 +27,16 @@ describe('the transition table', () => {
   it('rejects from pending_review and from approved, but not from published', () => {
     expect(nextStatus('reject', 'pending_review')).toBe('rejected');
     expect(nextStatus('reject', 'approved')).toBe('rejected');
-    expect(() => nextStatus('reject', 'published')).toThrow(/reject is allowed from "pending_review" or "approved"/);
+    expect(() => nextStatus('reject', 'published')).toThrow(
+      /reject is allowed from "pending_review" or "approved"/,
+    );
   });
 
   it('unpublishes to approved, and only from published', () => {
     expect(nextStatus('unpublish', 'published')).toBe('approved');
-    expect(() => nextStatus('unpublish', 'approved')).toThrow(/unpublish is allowed from "published"/);
+    expect(() => nextStatus('unpublish', 'approved')).toThrow(
+      /unpublish is allowed from "published"/,
+    );
   });
 
   it('lets edit change fields on every status but never the status', () => {

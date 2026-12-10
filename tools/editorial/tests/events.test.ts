@@ -22,7 +22,13 @@ describe('buildReviewEvent', () => {
   });
 
   it('omits note and changes when they carry nothing, rather than writing empty ones', () => {
-    const event = buildReviewEvent({ newsItemId: 'item-1', action: 'edit', operator: OPERATOR, at: AT, changes: {} });
+    const event = buildReviewEvent({
+      newsItemId: 'item-1',
+      action: 'edit',
+      operator: OPERATOR,
+      at: AT,
+      changes: {},
+    });
     expect('note' in event).toBe(false);
     expect('changes' in event).toBe(false);
   });
@@ -43,7 +49,12 @@ describe('buildReviewEvent', () => {
       buildReviewEvent({ newsItemId: '', action: 'approve', operator: OPERATOR, at: AT }),
     ).toThrow();
     expect(() =>
-      buildReviewEvent({ newsItemId: 'item-1', action: 'approve', operator: OPERATOR, at: 'yesterday' }),
+      buildReviewEvent({
+        newsItemId: 'item-1',
+        action: 'approve',
+        operator: OPERATOR,
+        at: 'yesterday',
+      }),
     ).toThrow();
   });
 });

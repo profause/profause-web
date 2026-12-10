@@ -98,7 +98,9 @@ export function emulatorTarget(source: Record<string, string | undefined>): Emul
   }
 
   const projectId =
-    read(source, 'FIREBASE_PROJECT_ID') || read(source, 'GCLOUD_PROJECT') || FALLBACK_EMULATOR_PROJECT;
+    read(source, 'FIREBASE_PROJECT_ID') ||
+    read(source, 'GCLOUD_PROJECT') ||
+    FALLBACK_EMULATOR_PROJECT;
   if (!projectId.startsWith(DEMO_PROJECT_PREFIX)) {
     throw new Error(
       `Refusing to run: emulator project id ${JSON.stringify(projectId)} does not start with "${DEMO_PROJECT_PREFIX}", which is what distinguishes an emulator project from a real one.`,

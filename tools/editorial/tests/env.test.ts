@@ -30,7 +30,9 @@ describe('the operator refusal', () => {
   });
 
   it('names the variable when it is only whitespace', () => {
-    expect(() => requireOperator({ EDITORIAL_OPERATOR: '   ' })).toThrow(/EDITORIAL_OPERATOR is not set/);
+    expect(() => requireOperator({ EDITORIAL_OPERATOR: '   ' })).toThrow(
+      /EDITORIAL_OPERATOR is not set/,
+    );
   });
 });
 
@@ -42,16 +44,19 @@ describe('the emulator guard', () => {
   });
 
   it('refuses a run that holds real credentials, naming them', () => {
-    expect(() => emulatorTarget({ ...EMULATOR_ENV, GOOGLE_APPLICATION_CREDENTIALS: '/tmp/key.json' })).toThrow(
-      /real credentials in the environment: GOOGLE_APPLICATION_CREDENTIALS/,
-    );
     expect(() =>
-      emulatorTarget({ ...EMULATOR_ENV, FIREBASE_SERVICE_ACCOUNT_JSON: '{}' }),
-    ).toThrow(/real credentials in the environment: FIREBASE_SERVICE_ACCOUNT_JSON/);
+      emulatorTarget({ ...EMULATOR_ENV, GOOGLE_APPLICATION_CREDENTIALS: '/tmp/key.json' }),
+    ).toThrow(/real credentials in the environment: GOOGLE_APPLICATION_CREDENTIALS/);
+    expect(() => emulatorTarget({ ...EMULATOR_ENV, FIREBASE_SERVICE_ACCOUNT_JSON: '{}' })).toThrow(
+      /real credentials in the environment: FIREBASE_SERVICE_ACCOUNT_JSON/,
+    );
   });
 
   it('lists both credential spellings it knows about', () => {
-    expect(CREDENTIAL_VARIABLES).toEqual(['GOOGLE_APPLICATION_CREDENTIALS', 'FIREBASE_SERVICE_ACCOUNT_JSON']);
+    expect(CREDENTIAL_VARIABLES).toEqual([
+      'GOOGLE_APPLICATION_CREDENTIALS',
+      'FIREBASE_SERVICE_ACCOUNT_JSON',
+    ]);
   });
 
   it('refuses a project id that is not a demo project', () => {
@@ -82,9 +87,9 @@ describe('the service-account target', () => {
   });
 
   it('refuses JSON that is not a service account, naming every missing field', () => {
-    expect(() => serviceAccountTarget({ FIREBASE_SERVICE_ACCOUNT_JSON: '{"project_id":"p"}' })).toThrow(
-      /is invalid: client_email .*; private_key/s,
-    );
+    expect(() =>
+      serviceAccountTarget({ FIREBASE_SERVICE_ACCOUNT_JSON: '{"project_id":"p"}' }),
+    ).toThrow(/is invalid: client_email .*; private_key/s);
   });
 
   it('takes the project id and the account from the JSON value', () => {
@@ -100,7 +105,10 @@ describe('choosing a target', () => {
   it('treats a half-set emulator pair as an emulator run, so it refuses instead of falling through', () => {
     expect(isEmulator({ [EMULATOR_VARIABLES.firestore]: '127.0.0.1:8080' })).toBe(true);
     expect(() =>
-      parseEditorialEnv({ EDITORIAL_OPERATOR: OPERATOR, [EMULATOR_VARIABLES.firestore]: '127.0.0.1:8080' }),
+      parseEditorialEnv({
+        EDITORIAL_OPERATOR: OPERATOR,
+        [EMULATOR_VARIABLES.firestore]: '127.0.0.1:8080',
+      }),
     ).toThrow(/FIREBASE_STORAGE_EMULATOR_HOST not set/);
   });
 
@@ -109,7 +117,10 @@ describe('choosing a target', () => {
   });
 
   it('picks the service account when no host is set', () => {
-    const env = { EDITORIAL_OPERATOR: OPERATOR, FIREBASE_SERVICE_ACCOUNT_JSON: JSON.stringify(ACCOUNT) };
+    const env = {
+      EDITORIAL_OPERATOR: OPERATOR,
+      FIREBASE_SERVICE_ACCOUNT_JSON: JSON.stringify(ACCOUNT),
+    };
     expect(parseEditorialEnv(env).target.kind).toBe('service-account');
   });
 
