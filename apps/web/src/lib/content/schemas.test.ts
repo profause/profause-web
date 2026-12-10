@@ -4,6 +4,11 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+// Undeclared on purpose. This is Astro's own copy of the frontmatter parser, and the
+// dependency that matters is the one the build loads — declaring `@astrojs/internal-
+// helpers` here would invite npm to install a second copy at a version of our choosing,
+// which is exactly what the same-tree assertion below exists to prevent. If Astro moves
+// the parser, that assertion fails and points at re-copying the production.
 import { parseFrontmatter } from '@astrojs/internal-helpers/frontmatter';
 import {
   blogFrontmatterSchema,
