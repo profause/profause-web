@@ -189,6 +189,32 @@ describe('buildSearchIndex', () => {
     expect(spacedBody.endsWith('word')).toBe(true);
   });
 
+  it('matches inside words, so CJK stays findable (F26)', () => {
+    // Substring matching is intended, not an oversight: the fold leaves CJK as one run
+    // with no boundaries, so a prefix or word-anchored rule would make `本語` unfindable
+    // inside `日本語`. Both halves are pinned here — the deliberate cost, and the case
+    // that justifies it — so a later move to prefix matching has to change this row.
+    const inside = buildSearchIndex({
+      posts: [post('atlas', { title: 'Maps' }, 'a body about cartography')],
+      projects: [],
+    });
+
+    expect(titles(searchIndex(inside, 'art'))).toEqual(['Maps']);
+    expect(titles(searchIndex(inside, 'tog'))).toEqual(['Maps']);
+
+    // One character matches, and returns ranked results rather than nothing: that is the
+    // first-keystroke case the caller answers with a `limit` and the announced total.
+    expect(titles(searchIndex(inside, 'a'))).toEqual(['Maps']);
+
+    const japanese = buildSearchIndex({
+      posts: [post('jp', { title: '日本語' }, '日本語の本文')],
+      projects: [],
+    });
+
+    expect(titles(searchIndex(japanese, '本語'))).toEqual(['日本語']);
+    expect(titles(searchIndex(japanese, '語の'))).toEqual(['日本語']);
+  });
+
   it('is byte-identical for the same entries in a different order', () => {
     // The index is served as a static payload: an unstable order would look like a
     // change to every client on every build.

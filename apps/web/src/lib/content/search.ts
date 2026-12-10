@@ -16,6 +16,15 @@ import type { BlogEntryLike, ProjectEntryLike } from './types';
  * because a fenced listing's identifiers are noise in a search result and they dominate
  * the payload.
  *
+ * **Matching is by substring, not by word**, and that is deliberate: the fold leaves CJK
+ * as one long run with no word boundaries, so a boundary-anchored rule would make `本語`
+ * unfindable inside `日本語` — the case the term-slug digest exists for on the taxonomy
+ * side. The cost is that a short query matches inside longer words (`art` finds a body
+ * about cartography) and a single character can match most of the site; that is why the
+ * empty-query case returns nothing and why a caller passes a `limit` and announces the
+ * total rather than rendering everything. Pinned by `search.test.ts`, so a later move to
+ * prefix matching is a decision that has to change a test rather than a side effect.
+ *
  * Two behaviours are deliberate and pinned by tests:
  *
  * - An empty or whitespace-only query returns **no results**, not every entry. A
@@ -170,8 +179,10 @@ function scoreDocument(document: SearchDocument, tokens: readonly string[]): num
   let score = 0;
 
   for (const token of tokens) {
-    // Every token must appear somewhere: a query is a conjunction, not a wish list, so
-    // "astro firestore" does not return every Astro article when nothing mentions both.
+    // `includes`, not a word-boundary match — see the module docstring: CJK has no
+    // boundaries to anchor to. Every token must appear somewhere: a query is a
+    // conjunction, not a wish list, so "astro firestore" does not return every Astro
+    // article when nothing mentions both.
     if (!title.includes(token) && !terms.includes(token) && !summary.includes(token) && !body.includes(token)) {
       return 0;
     }
