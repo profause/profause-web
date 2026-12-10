@@ -1,0 +1,442 @@
+/**
+ * Built-output verification (P2-05, P2-06, P2-08).
+ *
+ * Usage: node apps/web/scripts/verify/build.mjs [distDir] [contentDir]
+ *
+ * Checks the artifacts, not the source: what was built must match what the content
+ * files say is publishable, and what it says about itself must be consistent.
+ *
+ *   1. every non-draft entry has a page, and no draft entry has one;
+ *   2. draft titles appear on no index page;
+ *   3. article tables of contents only link to ids that exist in the page;
+ *   4. every page has a `<title>` and a description, and no two pages share either;
+ *   5. article pages carry the metadata the criterion asks for (date, author).
+ *
+ * The draft filter is exercised by the negative control in the Phase 2 report: with a
+ * temporary draft entry in the collection and the filter removed from
+ * `getStaticPaths`, check 1 fails and names the page that should not exist.
+ */
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join, relative } from 'node:path';
+
+const distDir = process.argv[2] ?? 'apps/web/dist';
+const contentDir = process.argv[3] ?? 'apps/web/src/content';
+
+let failures = 0;
+function check(name, ok, detail = '') {
+  if (!ok) {
+    failures += 1;
+  }
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail === '' ? '' : ` — ${detail}`}`);
+}
+
+function walk(dir, predicate = () => true) {
+  const found = [];
+  for (const entry of readdirSync(dir)) {
+    const path = join(dir, entry);
+    if (statSync(path).isDirectory()) {
+      found.push(...walk(path, predicate));
+    } else if (predicate(entry)) {
+      found.push(path);
+    }
+  }
+  return found;
+}
+
+/**
+ * A frontmatter list, in both spellings the collection uses: `tags: [a, b]` on one line
+ * and a `- a` block under the key. Anything else yields `[]`, which reads as "this
+ * entry carries no term" — the assertion that every tagged article is reachable is what
+ * notices if that ever stops describing the content.
+ */
+function readList(frontmatter, key) {
+  const flow = new RegExp(`^\\s*${key}:\\s*\\[(.*?)\\]`, 'm').exec(frontmatter);
+  if (flow !== null) {
+    return flow[1]
+      .split(',')
+      .map((item) => item.trim().replace(/^['"]|['"]$/g, ''))
+      .filter((item) => item !== '');
+  }
+  const block = new RegExp(`^\\s*${key}:\\s*\\r?\\n((?:\\s*-[^\\n]*\\r?\\n?)+)`, 'm').exec(
+    frontmatter,
+  );
+  if (block !== null) {
+    return [...block[1].matchAll(/-[ \t]*(.+?)[ \t]*$/gm)].map((match) =>
+      match[1].replace(/^['"]|['"]$/g, ''),
+    );
+  }
+  return [];
+}
+
+/** `draft: true`, `draft: false` and "absent" (schema default is true) from frontmatter. */
+function readEntries(collection) {
+  const dir = join(contentDir, collection);
+  const files = walk(dir, (name) => name.endsWith('.md') || name.endsWith('.mdx'));
+  return files.map((file) => {
+    const text = readFileSync(file, 'utf8');
+    const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] ?? '';
+    const draftMatch = /^\s*draft:\s*(true|false)\s*$/m.exec(frontmatter);
+    const titleMatch = /^\s*title:\s*['"]?(.+?)['"]?\s*$/m.exec(frontmatter);
+    const categoryMatch = /^\s*category:\s*['"]?(.*?)['"]?\s*$/m.exec(frontmatter);
+    const id = relative(dir, file).replace(/\.(md|mdx)$/, '');
+    return {
+      id,
+      file: relative(process.cwd(), file),
+      // Absent means draft: the schema defaults `draft` to true, so a file that
+      // forgets the field must not be treated as published here either.
+      draft: draftMatch === null ? true : draftMatch[1] === 'true',
+      title: titleMatch?.[1] ?? '',
+      // The two fields a term page is generated from. Read from the file, like `draft`
+      // above, so the routes are judged against the content and not against a list.
+      tags: readList(frontmatter, 'tags'),
+      category: categoryMatch?.[1] ?? '',
+    };
+  });
+}
+
+const PAGES = {
+  blog: 'blog',
+  projects: 'projects',
+};
+const builtPages = walk(distDir, (name) => name === 'index.html' || name === '404.html').map(
+  (path) => relative(distDir, path),
+);
+const indexHtml = new Map(
+  builtPages.map((page) => [page, readFileSync(join(distDir, page), 'utf8')]),
+);
+
+console.log(`${builtPages.length} built pages, ${contentDir} as the content source\n`);
+
+// 1. Draft fidelity, both directions.
+for (const [collection, route] of Object.entries(PAGES)) {
+  const entries = readEntries(collection);
+  const published = entries.filter((entry) => !entry.draft);
+  const drafts = entries.filter((entry) => entry.draft);
+  const builtIds = builtPages
+    .filter((page) => page.startsWith(`${route}/`) && page !== `${route}/index.html`)
+    .map((page) => page.slice(route.length + 1).replace(/\/index\.html$/, ''));
+  // The entry that is missing is named, not only counted: "3 expected, 2 built" sends
+  // the reader back to the content directory to find out which one.
+  const missing = published
+    .filter((entry) => !builtIds.includes(entry.id))
+    .map((entry) => `${collection}/${entry.id}`);
+  const present = published.filter((entry) => builtIds.includes(entry.id)).map((entry) => entry.id);
+
+  check(
+    `${collection}: every published entry has a page (${published.length})`,
+    published.length > 0 && missing.length === 0,
+    // The count and the detail describe the same set: naming every built id, drafts
+    // included if the filter leaked, made "(3)" sit above a list of four.
+    missing.length > 0
+      ? `missing: ${missing.join(', ')}`
+      : `with a page: ${present.join(', ') || 'none'}`,
+  );
+  const draftPages = drafts.filter((entry) => builtIds.includes(entry.id));
+  check(
+    `${collection}: no draft entry has a page`,
+    draftPages.length === 0,
+    draftPages.length > 0
+      ? `published a draft: ${draftPages.map((entry) => `${collection}/${entry.id}`).join(', ')}`
+      : drafts.length === 0
+        ? 'no drafts present to test with'
+        : `drafts: ${drafts.map((entry) => entry.id).join(', ')}`,
+  );
+
+  // 2. Draft titles must not leak into a listing.
+  const listingHtml = indexHtml.get(`${route}/index.html`) ?? '';
+  const leaked = drafts.filter((entry) => entry.title !== '' && listingHtml.includes(entry.title));
+  check(
+    `${collection}: no draft title appears on the index`,
+    leaked.length === 0,
+    leaked.map((entry) => entry.title).join(', '),
+  );
+}
+
+// 3. TOC anchors resolve.
+// Only a blog entry page is an article: `blog/tags/<term>`, `blog/categories/<term>`
+// and `blog/page/<n>` also live under `blog/`, and holding them to an article's TOC,
+// date and JSON-LD made every new listing route fail a check it was never about.
+// Reserved listing prefixes are not article ids, and an id may itself be nested
+// (`blog/2026/x`), so the test is by prefix rather than by one path segment.
+const NON_ARTICLE_ROUTES = ['blog/tags/', 'blog/categories/', 'blog/page/'];
+const isArticlePage = (page) =>
+  page.startsWith('blog/') &&
+  page.endsWith('/index.html') &&
+  page !== 'blog/index.html' &&
+  !NON_ARTICLE_ROUTES.some((prefix) => page.startsWith(prefix));
+const articlePages = builtPages.filter(isArticlePage);
+let tocLinksChecked = 0;
+for (const page of articlePages) {
+  const html = indexHtml.get(page) ?? '';
+  const tocSection = /id="toc-heading"([\s\S]*?)<\/nav>/.exec(html)?.[1] ?? '';
+  const hrefs = [...tocSection.matchAll(/href="#([^"]+)"/g)].map((match) => match[1]);
+  const missing = hrefs.filter((slug) => !html.includes(`id="${slug}"`));
+  tocLinksChecked += hrefs.length;
+  check(
+    `${page}: every TOC link has a target (${hrefs.length})`,
+    hrefs.length > 0 && missing.length === 0,
+    missing.join(', '),
+  );
+}
+check(
+  'at least one TOC was parsed (a pass here must not mean zero links)',
+  tocLinksChecked > 0,
+  `${tocLinksChecked} links`,
+);
+
+// 4. Unique title and description per page.
+const titles = new Map();
+const descriptions = new Map();
+for (const page of builtPages) {
+  const html = indexHtml.get(page) ?? '';
+  const title = /<title>([\s\S]*?)<\/title>/.exec(html)?.[1] ?? '';
+  const description = /<meta name="description" content="([\s\S]*?)"/.exec(html)?.[1] ?? '';
+  if (title === '') {
+    check(`${page}: has a <title>`, false);
+  }
+  if (description === '') {
+    check(`${page}: has a meta description`, false);
+  }
+  titles.set(title, [...(titles.get(title) ?? []), page]);
+  descriptions.set(description, [...(descriptions.get(description) ?? []), page]);
+}
+const duplicateTitles = [...titles].filter(([title, pages]) => title !== '' && pages.length > 1);
+const duplicateDescriptions = [...descriptions].filter(
+  ([description, pages]) => description !== '' && pages.length > 1,
+);
+check(
+  'every page has a unique title',
+  duplicateTitles.length === 0,
+  duplicateTitles.map(([title, pages]) => `"${title}" on ${pages.join(' + ')}`).join('; '),
+);
+check(
+  'every page has a unique description',
+  duplicateDescriptions.length === 0,
+  duplicateDescriptions
+    .map(([description, pages]) => `"${description.slice(0, 40)}…" on ${pages.join(' + ')}`)
+    .join('; '),
+);
+
+// 5. Article metadata.
+for (const page of articlePages) {
+  const html = indexHtml.get(page) ?? '';
+  const hasDate = /<time datetime="\d{4}-\d{2}-\d{2}"/.test(html);
+  const hasAuthor = /<span>profause<\/span>/.test(html);
+  const hasReadingTime = /\d+ min read/.test(html);
+  check(
+    `${page}: date, author and reading time are present`,
+    hasDate && hasAuthor && hasReadingTime,
+    `date=${hasDate} author=${hasAuthor} reading=${hasReadingTime}`,
+  );
+}
+
+// 6. Canonicals and Open Graph URLs (P2-08). Derived from the file path, so a page
+// that emits a wrong URL is caught rather than a page that emits the same wrong one
+// after the layout and the check share a bug.
+const sitemapFiles = walk(distDir, (name) => /^sitemap.*\.xml$/.test(name));
+const sitemapUrls = new Set();
+for (const file of sitemapFiles) {
+  for (const match of readFileSync(file, 'utf8').matchAll(/<loc>([^<]+)<\/loc>/g)) {
+    sitemapUrls.add(match[1]);
+  }
+}
+check(
+  'a sitemap was emitted',
+  sitemapFiles.length > 0,
+  sitemapFiles.map((file) => relative(distDir, file)).join(', '),
+);
+check(
+  'the sitemap lists routes (a pass must not mean an empty file)',
+  sitemapUrls.size > 0,
+  `${sitemapUrls.size} URLs`,
+);
+
+const pageRoutes = builtPages
+  .filter((page) => page !== '404.html')
+  .map((page) => {
+    const route = page.replace(/index\.html$/, '').replace(/\/$/, '');
+    return route === '' ? '/' : `/${route}`;
+  });
+
+for (const route of pageRoutes) {
+  const page = route === '/' ? 'index.html' : `${route.slice(1)}/index.html`;
+  const html = indexHtml.get(page) ?? '';
+  const canonical = /<link rel="canonical" href="([^"]+)"/.exec(html)?.[1] ?? '';
+  const ogUrl = /<meta property="og:url" content="([^"]+)"/.exec(html)?.[1] ?? '';
+  const expected = `https://profause.online${route}`;
+  check(`${route}: canonical is the served URL`, canonical === expected, canonical || 'missing');
+  check(`${route}: og:url matches the canonical`, ogUrl === canonical, ogUrl || 'missing');
+  check(`${route}: no canonical ends in .html`, !canonical.endsWith('.html'), canonical);
+  check(`${route}: is listed in the sitemap`, sitemapUrls.has(expected), expected);
+}
+
+// 7. The 404 page must be indexable-never and canonical-free.
+{
+  const html = indexHtml.get('404.html') ?? '';
+  check('404: is marked noindex', /<meta name="robots" content="noindex"/.test(html));
+  check('404: emits no canonical', !/<link rel="canonical"/.test(html));
+  check('404: is not in the sitemap', ![...sitemapUrls].some((url) => url.endsWith('/404')));
+}
+
+// 8. The Open Graph image exists in the build at the URL the pages point at.
+{
+  const ogImage =
+    /<meta property="og:image" content="([^"]+)"/.exec(indexHtml.get('index.html') ?? '')?.[1] ??
+    '';
+  const imageFile = join(distDir, ogImage.replace('https://profause.online/', ''));
+  check(
+    'og:image is an absolute URL on the site origin',
+    ogImage === 'https://profause.online/og-default.png',
+    ogImage || 'missing',
+  );
+  check(
+    'the og:image file exists in the build',
+    (() => {
+      try {
+        return statSync(imageFile).size > 1000;
+      } catch {
+        return false;
+      }
+    })(),
+    imageFile,
+  );
+}
+
+// 9. Article structured data parses and describes an Article.
+for (const page of articlePages) {
+  const html = indexHtml.get(page) ?? '';
+  const raw = /<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(html)?.[1] ?? '';
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (error) {
+    parsed = undefined;
+    check(`${page}: JSON-LD parses`, false, String(error));
+  }
+  if (parsed !== undefined) {
+    check(
+      `${page}: JSON-LD is an Article with a published date and author`,
+      parsed['@type'] === 'Article' &&
+        typeof parsed.datePublished === 'string' &&
+        parsed.author?.name,
+      `${parsed['@type']} ${parsed.datePublished}`,
+    );
+    check(
+      `${page}: JSON-LD url matches the canonical`,
+      parsed.url === /<link rel="canonical" href="([^"]+)"/.exec(html)?.[1],
+      parsed.url,
+    );
+  }
+}
+
+// 6. Structural routes (P3-02). These are not derived from entries — a tag page exists
+// because a term does, and `/blog/page/2` exists because the listing needs a second
+// page — so the render gate, which judges entry↔page fidelity, cannot see them.
+const publishedBlog = readEntries('blog').filter((entry) => !entry.draft);
+check('blog/tags/index.html exists (taxonomy index)', builtPages.includes('blog/tags/index.html'));
+const tagPages = builtPages.filter(
+  (page) => page.startsWith('blog/tags/') && page !== 'blog/tags/index.html',
+);
+check(
+  `at least one tag page was generated (${tagPages.length})`,
+  tagPages.length > 0,
+  tagPages.join(', ') || 'none',
+);
+const categoryPages = builtPages.filter((page) => page.startsWith('blog/categories/'));
+check(
+  `at least one category page was generated (${categoryPages.length})`,
+  categoryPages.length > 0,
+  categoryPages.join(', ') || 'none',
+);
+// Page 2 must exist exactly when the listing does not fit on page 1. The expectation
+// is read from the built index — how many published ids it links — rather than from a
+// copy of the page size: my first version mirrored `BLOG_PAGE_SIZE` as a second
+// constant, and the control showed it passing while disagreeing with the site, because
+// a small page size made both sides say "no page 2" when one was needed.
+const page1Html = indexHtml.get('blog/index.html') ?? '';
+const listedOnPage1 = publishedBlog.filter((entry) =>
+  page1Html.includes(`href="/blog/${entry.id}"`),
+).length;
+const hasPage2 = builtPages.includes('blog/page/2/index.html');
+const needsPage2 = publishedBlog.length > listedOnPage1;
+check(
+  `page 1 lists published articles (${listedOnPage1} of ${publishedBlog.length})`,
+  listedOnPage1 > 0,
+  listedOnPage1 === 0 ? 'the listing links no article' : '',
+);
+check(
+  needsPage2
+    ? `blog/page/2 exists (${publishedBlog.length} published, ${listedOnPage1} on page 1)`
+    : `blog/page/2 is absent (${publishedBlog.length} published, all on page 1)`,
+  needsPage2 === hasPage2,
+);
+
+// 7. A term page that exists but lists nothing. Existence alone was not enough: after
+// the P3-02 swap the only filter on a tag or category page is the helper's, so a helper
+// that returned `[]` would leave every page present, valid and empty — the route checks
+// above would stay green. These read the article links out of the built pages and hold
+// them against the ids on disk, with no copy of the slug rules here: the properties are
+// "a term page lists published articles" and "every article that carries a term is
+// reachable from the term's page".
+const blogEntries = readEntries('blog');
+const draftBlogIds = new Set(blogEntries.filter((entry) => entry.draft).map((e) => e.id));
+const allBlogIds = new Set(blogEntries.map((entry) => entry.id));
+
+/** The published articles a built page links to, by id. */
+function linkedArticles(page) {
+  const html = indexHtml.get(page) ?? '';
+  return [...html.matchAll(/href="\/blog\/([^"/?#]+)"/g)]
+    .map((match) => match[1])
+    .filter((id) => allBlogIds.has(id));
+}
+
+function termPageChecks({ label, pages, expected, noun }) {
+  const links = new Map(pages.map((page) => [page, linkedArticles(page)]));
+  const empty = pages.filter((page) => links.get(page).length === 0);
+  check(
+    `every ${label} page lists at least one article (${pages.length} pages)`,
+    empty.length === 0,
+    empty.join(', '),
+  );
+
+  const leaked = [...links].filter(([, ids]) => ids.some((id) => draftBlogIds.has(id)));
+  check(
+    `no ${label} page links a draft`,
+    leaked.length === 0,
+    leaked.map(([page]) => page).join(', '),
+  );
+
+  const reachable = new Set([...links.values()].flat());
+  const unreachable = expected.filter((entry) => !reachable.has(entry.id));
+  check(
+    `every ${noun} article is reachable from a ${label} page (${expected.length})`,
+    expected.length > 0 && unreachable.length === 0,
+    unreachable.length > 0
+      ? `not linked anywhere: ${unreachable.map((entry) => entry.id).join(', ')}`
+      : `reachable: ${expected.map((entry) => entry.id).join(', ')}`,
+  );
+}
+
+termPageChecks({
+  label: 'tag',
+  pages: tagPages,
+  // An article only reaches a tag page through a tag it actually carries.
+  expected: blogEntries.filter((entry) => !entry.draft && entry.tags.length > 0),
+  noun: 'tagged',
+});
+termPageChecks({
+  label: 'category',
+  pages: categoryPages,
+  // `category` is required by the schema, so every published article has one.
+  expected: blogEntries.filter((entry) => !entry.draft),
+  noun: 'published',
+});
+
+console.log(
+  failures === 0
+    ? '\nall built-output checks passed'
+    : `\n${failures} built-output check(s) failed`,
+);
+if (failures > 0) {
+  process.exitCode = 1;
+}

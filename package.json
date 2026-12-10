@@ -24,7 +24,7 @@
     "format:check": "prettier --check .",
     "pretest": "npm run build:shared",
     "test": "npm run test -w @profause-web/shared && npm run test -w apps/web && npm run test -w apps/functions",
-    "verify": "npm run format:check && npm run lint && npm run check && npm run test && npm run build"
+    "verify": "npm run format:check && npm run lint && npm run check && npm run test && npm run build && npm -w apps/web run render-gate"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

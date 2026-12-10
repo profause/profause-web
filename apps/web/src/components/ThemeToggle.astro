@@ -1,0 +1,103 @@
+---
+/**
+ * Colour-scheme toggle (P2-01).
+ *
+ * Two states, following the modern guidance for a persistent site-chrome
+ * toggle: "follow the system" (no stored value) and "the opposite of what is
+ * rendered right now" (stored literally). The visible action text and the icon
+ * are correct before any JS runs — the icon through CSS keyed off the
+ * `<meta name="color-scheme">` the head script writes, the text from the markup
+ * below — and the script only refines the label and handles the click.
+ */
+---
+
+<button type="button" class="theme-toggle" data-theme-toggle>
+  <span class="theme-toggle__icons" aria-hidden="true">
+    <svg
+      data-scheme-icon="light"
+      width="20"
+      height="20"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.75"
+      stroke-linecap="round"
+      class="theme-toggle__icon"
+    >
+      <circle cx="12" cy="12" r="4"></circle>
+      <path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path>
+    </svg>
+    <svg
+      data-scheme-icon="dark"
+      width="20"
+      height="20"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.75"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      class="theme-toggle__icon"
+    >
+      <path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z"></path>
+    </svg>
+  </span>
+  <span class="sr-only" data-theme-toggle-label>
+    Switch colour theme
+  </span>
+</button>
+
+<script>
+  import {
+    applyColorSchemePreference,
+    nextColorSchemePreference,
+    readStoredPreference,
+    resolveColorScheme,
+    type ColorScheme,
+  } from '../lib/theme';
+
+  const button = document.querySelector<HTMLButtonElement>('[data-theme-toggle]');
+  const label = button?.querySelector<HTMLElement>('[data-theme-toggle-label]');
+  const media = window.matchMedia('(prefers-color-scheme: dark)');
+
+  // Storage access throws when site data is blocked; the toggle then still works
+  // for the current page and only persistence is lost.
+  let storage: Storage | null = null;
+  try {
+    storage = window.localStorage;
+  } catch {
+    storage = null;
+  }
+
+  function syncLabel(preference: ColorScheme | null): void {
+    if (label === null || label === undefined) {
+      return;
+    }
+    const rendered = resolveColorScheme(preference, media.matches);
+    label.textContent = rendered === 'dark' ? 'Switch to light theme' : 'Switch to dark theme';
+  }
+
+  if (button !== null) {
+    syncLabel(readStoredPreference(storage));
+
+    button.addEventListener('click', () => {
+      const next = nextColorSchemePreference(readStoredPreference(storage), media.matches);
+      applyColorSchemePreference(document, storage, next);
+      syncLabel(next);
+    });
+
+    // The system preference can change while the page is open (scheduled
+    // light/dark switching, or the OS setting). The rendered scheme follows it
+    // through CSS; only the label needs to catch up.
+    media.addEventListener('change', () => {
+      syncLabel(readStoredPreference(storage));
+    });
+
+    // Another tab may have changed the preference. Mirror it instead of fighting it.
+    window.addEventListener('storage', (event) => {
+      if (event.key === null || event.key === 'color-scheme') {
+        syncLabel(readStoredPreference(storage));
+      }
+    });
+  }
+</script>

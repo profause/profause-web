@@ -1,0 +1,20 @@
+---
+/**
+ * Article typography wrapper (P2-03, P2-05, P2-06).
+ *
+ * Rendered MDX is author-controlled but not component-scoped, so the styles live in
+ * `src/styles/global.css` under `.prose` rather than in a scoped `<style>` block
+ * (Astro does not scope slotted content, so a scoped rule would silently miss every
+ * heading and paragraph the author wrote).
+ */
+interface Props {
+  /** Optional extra classes for a narrower or wider instance. */
+  class?: string;
+}
+
+const { class: className } = Astro.props;
+---
+
+<div class:list={['prose', className]}>
+  <slot />
+</div>

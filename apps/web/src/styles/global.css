@@ -1,12 +1,274 @@
 @import 'tailwindcss';
+@import './tokens.css';
 
-@theme {
+/*
+ * Tailwind's `@theme inline` makes the utilities emit `var(--app-*)` instead of
+ * the resolved value, so `bg-canvas` / `text-ink` / `border-border` follow the
+ * tokens at runtime (including a scheme change) rather than freezing the
+ * build-time value into the class.
+ */
+@theme inline {
+  --color-canvas: var(--app-canvas);
+  --color-surface: var(--app-surface);
+  --color-surface-sunken: var(--app-surface-sunken);
+  --color-ink: var(--app-ink);
+  --color-ink-muted: var(--app-ink-muted);
+  --color-border: var(--app-border);
+  --color-border-strong: var(--app-border-strong);
+  --color-accent: var(--app-accent);
+  --color-accent-hover: var(--app-accent-hover);
+  --color-accent-contrast: var(--app-accent-contrast);
+  --color-accent-subtle: var(--app-accent-subtle);
+  --color-focus: var(--app-focus);
+
+  --radius-sm: var(--app-radius-sm);
+  --radius-md: var(--app-radius);
+  --radius-lg: var(--app-radius-lg);
+
   --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 @layer base {
   html {
-    color-scheme: light dark;
+    /* No `color-scheme` here: tokens.css owns it and maps the meta override. */
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  body {
+    background-color: var(--app-canvas);
+    color: var(--app-ink);
+    font-family: var(--font-sans);
+    /* Long unbroken strings in titles and URLs must not create horizontal scroll. */
+    overflow-wrap: break-word;
+  }
+
+  /* One focus treatment for the whole site, visible on both schemes. */
+  :focus-visible {
+    outline: 2px solid var(--app-focus);
+    outline-offset: 2px;
+    border-radius: var(--app-radius-sm);
+  }
+
+  ::selection {
+    background-color: var(--app-accent-subtle);
+    color: var(--app-ink);
+  }
+
+  :where(a) {
+    color: var(--app-accent);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.2em;
+  }
+
+  :where(a:hover) {
+    color: var(--app-accent-hover);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+/*
+ * Theme-toggle icon (P2-01). Decorative, so a wrong icon before the toggle's
+ * script runs is only a visual nit — but the CSS alone already picks the right
+ * one, because it reads the same `<meta name="color-scheme">` the head script
+ * writes. `light-dark()` cannot switch `display`, hence the selectors.
+ */
+[data-scheme-icon='dark'] {
+  display: none;
+}
+
+:root:has(> head > meta[name='color-scheme'][content='dark']) [data-scheme-icon='light'] {
+  display: none;
+}
+
+:root:has(> head > meta[name='color-scheme'][content='dark']) [data-scheme-icon='dark'] {
+  display: block;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:has(> head > meta[name='color-scheme'][content='light dark']) [data-scheme-icon='light'] {
+    display: none;
+  }
+
+  :root:has(> head > meta[name='color-scheme'][content='light dark']) [data-scheme-icon='dark'] {
+    display: block;
+  }
+}
+
+/*
+ * Article typography (P2-06). Author-written MDX is not scoped to a component, so
+ * these rules target `.prose` in the global stylesheet — a scoped `<style>` block in
+ * `Prose.astro` would miss every element the author wrote.
+ */
+.prose {
+  max-width: var(--app-measure);
+  color: var(--app-ink);
+}
+
+.prose > :first-child {
+  margin-top: 0;
+}
+
+.prose p,
+.prose ul,
+.prose ol,
+.prose blockquote,
+.prose table,
+.prose pre {
+  margin: 1.25em 0;
+}
+
+.prose :is(h2, h3, h4) {
+  margin: 2em 0 0.5em;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+  scroll-margin-top: 2rem;
+}
+
+.prose h2 {
+  font-size: 1.5rem;
+}
+
+.prose h3 {
+  font-size: 1.25rem;
+}
+
+.prose h4 {
+  font-size: 1.0625rem;
+}
+
+.prose :is(ul, ol) {
+  padding-inline-start: 1.4em;
+}
+
+.prose li {
+  margin: 0.35em 0;
+}
+
+.prose li::marker {
+  color: var(--app-ink-muted);
+}
+
+.prose a {
+  color: var(--app-accent);
+  text-underline-offset: 0.2em;
+}
+
+.prose a:hover {
+  color: var(--app-accent-hover);
+}
+
+.prose blockquote {
+  padding-inline-start: 1rem;
+  border-inline-start: 3px solid var(--app-border-strong);
+  color: var(--app-ink-muted);
+  font-style: italic;
+}
+
+.prose :not(pre) > code {
+  padding: 0.15em 0.35em;
+  border-radius: var(--app-radius-sm);
+  background-color: var(--app-surface-sunken);
+  border: 1px solid var(--app-border);
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+}
+
+.prose pre {
+  padding: 1rem;
+  overflow-x: auto;
+  border-radius: var(--app-radius);
+  border: 1px solid var(--app-border);
+  background-color: var(--app-surface-sunken);
+  font-family: var(--font-mono);
+  font-size: 0.875rem;
+  line-height: 1.6;
+}
+
+.prose pre code {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: inherit;
+}
+
+.prose hr {
+  margin: 2.5em 0;
+  border: 0;
+  border-top: 1px solid var(--app-border);
+}
+
+.prose img {
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--app-radius);
+}
+
+.prose table {
+  /*
+   * An authored table is as wide as its content, and a table cannot be widened by
+   * wrapping its cells — so on a 320 px viewport it pushed the page sideways
+   * (measured: scrollWidth 451 against 320). Block layout makes the table its own
+   * scroll container; the rows keep their table semantics, only the outer box scrolls.
+   */
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+  font-size: 0.9375rem;
+}
+
+.prose :is(th, td) {
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--app-border);
+  text-align: start;
+}
+
+.prose th {
+  background-color: var(--app-surface);
+  font-weight: 600;
+}
+
+/*
+ * Code blocks (P2-06, P2-08). Shiki writes the light theme's colours inline and the
+ * dark theme's as `--shiki-dark` custom properties, so dark mode needs an explicit
+ * override — an inline `color` cannot be beaten without `!important`. Without this,
+ * every highlighted token keeps its light-theme colour on a dark block, which axe
+ * reports as a contrast failure, and the block itself stays white.
+ *
+ * Both cases are covered: an explicit dark choice, and the system preference while no
+ * choice is stored (the meta then reads `light dark`).
+ */
+:root:has(> head > meta[name='color-scheme'][content='dark']) .astro-code,
+:root:has(> head > meta[name='color-scheme'][content='dark']) .astro-code span {
+  color: var(--shiki-dark) !important;
+}
+
+:root:has(> head > meta[name='color-scheme'][content='dark']) .astro-code {
+  background-color: var(--shiki-dark-bg) !important;
+  border-color: var(--app-border) !important;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:has(> head > meta[name='color-scheme'][content='light dark']) .astro-code,
+  :root:has(> head > meta[name='color-scheme'][content='light dark']) .astro-code span {
+    color: var(--shiki-dark) !important;
+  }
+
+  :root:has(> head > meta[name='color-scheme'][content='light dark']) .astro-code {
+    background-color: var(--shiki-dark-bg) !important;
+    border-color: var(--app-border) !important;
   }
 }

@@ -1,0 +1,33 @@
+---
+/**
+ * Site header (P2-02): brand, primary nav from `md` up, colour-scheme toggle, and
+ * the mobile menu trigger. The `<nav>` landmark is present at every width — only
+ * the presentation changes — so the document structure does not depend on the
+ * breakpoint.
+ */
+import MobileNav from './MobileNav.astro';
+import SiteNav from './SiteNav.astro';
+import ThemeToggle from './ThemeToggle.astro';
+import { SITE } from '../lib/site';
+---
+
+<header class="border-border bg-canvas border-b">
+  <div class="mx-auto flex w-full max-w-6xl items-center gap-3 px-4 py-3 sm:px-6">
+    <a
+      href="/"
+      class="text-ink me-auto rounded-md text-base font-semibold tracking-tight no-underline"
+      aria-label={`${SITE.name} — home`}
+    >
+      {SITE.name}
+    </a>
+
+    <nav class="hidden md:block" aria-label="Primary">
+      <SiteNav />
+    </nav>
+
+    <div class="flex items-center gap-2">
+      <ThemeToggle />
+      <MobileNav />
+    </div>
+  </div>
+</header>

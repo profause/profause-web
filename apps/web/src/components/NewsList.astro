@@ -1,0 +1,62 @@
+---
+/**
+ * The curated news list (P2-03 latest news, P2-07 full page).
+ *
+ * Two rules from P2-07 live here, at the point where a value becomes markup:
+ *   - only `approved` / `published` items are rendered (filtered by the page through
+ *     `selectPublicNews`, and re-checked here so the component cannot be misused);
+ *   - an outbound link is rendered only when the URL parses as `http(s)`
+ *     (`safeExternalUrl`); otherwise the title is plain text, never an `href`.
+ * Every external anchor carries `rel="noopener noreferrer"`.
+ *
+ * Feed text is untrusted: it is interpolated as text, never with `set:html`.
+ */
+import type { NewsItem } from '@profause-web/shared';
+import { displaySummary, isPublicNewsItem, safeExternalUrl } from '../lib/news';
+import { formatShortDate, toDateAttribute } from '../lib/format';
+
+interface Props {
+  items: readonly NewsItem[];
+  /** 2 when the list is the top level of a page, 3 inside a section with an h2. */
+  headingLevel?: 2 | 3;
+}
+
+const { items, headingLevel = 3 } = Astro.props;
+const Heading = headingLevel === 2 ? 'h2' : 'h3';
+const visible = items.filter(isPublicNewsItem);
+---
+
+<ul class="m-0 flex list-none flex-col gap-4 p-0">
+  {visible.map((item) => {
+    const href = safeExternalUrl(item.originalUrl) ?? safeExternalUrl(item.canonicalUrl);
+    return (
+      <li class="border-border bg-surface rounded-lg border p-4">
+        <Heading class="m-0 text-base font-semibold tracking-tight">
+          {href === null ? (
+            <span class="text-ink">{item.title}</span>
+          ) : (
+            <a href={href} rel="noopener noreferrer" class="text-ink no-underline hover:underline">
+              {item.title}
+            </a>
+          )}
+        </Heading>
+        <p class="text-ink-muted mt-1 mb-2 text-sm">{displaySummary(item)}</p>
+        <p class="text-ink-muted m-0 flex flex-wrap items-center gap-2 text-xs">
+          <span>via {item.sourceName}</span>
+          <span aria-hidden="true">·</span>
+          <time datetime={toDateAttribute(item.publishedAt)}>
+            {formatShortDate(item.publishedAt)}
+          </time>
+          <span aria-hidden="true">·</span>
+          <span>{item.category}</span>
+          {href === null && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span>link unavailable</span>
+            </>
+          )}
+        </p>
+      </li>
+    );
+  })}
+</ul>

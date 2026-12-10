@@ -1,0 +1,50 @@
+---
+/**
+ * An article summary (P2-03 latest list, P2-06 index): title, description, date,
+ * category and tags. Plain props, so it renders from an entry or from a fixture.
+ */
+import { formatShortDate, toDateAttribute } from '../lib/format';
+
+interface Props {
+  title: string;
+  description: string;
+  href: string;
+  publishedAt: Date | string;
+  category?: string;
+  tags?: readonly string[];
+  /** 2 when the card is the top level of a page, 3 inside a section with an h2. */
+  headingLevel?: 2 | 3;
+}
+
+const {
+  title,
+  description,
+  href,
+  publishedAt,
+  category,
+  tags = [],
+  headingLevel = 3,
+} = Astro.props;
+const Heading = headingLevel === 2 ? 'h2' : 'h3';
+const headingId = `article-${href.replace(/\W+/g, '-')}`;
+---
+
+<article class="border-border border-b py-5 first:pt-0 last:border-b-0" aria-labelledby={headingId}>
+  <Heading id={headingId} class="text-lg font-semibold tracking-tight">
+    <a href={href} class="text-ink no-underline hover:underline">
+      {title}
+    </a>
+  </Heading>
+  <p class="text-ink-muted mt-1 mb-2 text-sm">{description}</p>
+  <p class="text-ink-muted m-0 flex flex-wrap items-center gap-2 text-xs">
+    <time datetime={toDateAttribute(publishedAt)}>{formatShortDate(publishedAt)}</time>
+    {category !== undefined && category !== '' && <span aria-hidden="true">·</span>}
+    {category !== undefined && category !== '' && <span>{category}</span>}
+    {tags.length > 0 && (
+      <>
+        <span aria-hidden="true">·</span>
+        <span>{tags.join(', ')}</span>
+      </>
+    )}
+  </p>
+</article>

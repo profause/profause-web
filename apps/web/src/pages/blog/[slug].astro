@@ -1,0 +1,115 @@
+---
+/**
+ * Article page (P2-06): typography, table of contents, reading time.
+ *
+ * `getStaticPaths` filters drafts, so an unpublished article has no route and its URL
+ * falls through to the 404 page — the entry is not built rather than hidden with CSS.
+ *
+ * The table of contents comes from `render()`, which returns the headings Astro gave
+ * ids to, so every TOC link points at an anchor that exists.
+ *
+ * Reading time comes from `src/lib/content/**` (P3-02), which owns the words-per-minute
+ * constants and the code-block weighting, and is the same function the index card would
+ * call — so a badge and a header cannot print different numbers for one article.
+ */
+import { getCollection, render } from 'astro:content';
+import type { GetStaticPaths } from 'astro';
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import Prose from '../../components/Prose.astro';
+import { formatDate, toDateAttribute } from '../../lib/format';
+import { categoryHref, tagHref } from '../../lib/blog-urls';
+import { publishedPosts, readingTime, termSlug } from '../../lib/content';
+import { articleJsonLd } from '../../lib/seo';
+
+export const getStaticPaths = (async () => {
+  const articles = publishedPosts(await getCollection('blog'));
+  return articles.map((entry) => ({ params: { slug: entry.id }, props: { entry } }));
+}) satisfies GetStaticPaths;
+
+const { entry } = Astro.props;
+const { Content, headings } = await render(entry);
+const toc = headings.filter((heading) => heading.depth === 2 || heading.depth === 3);
+
+const reading = readingTime(entry);
+---
+
+<BaseLayout
+  title={entry.data.title}
+  description={entry.data.description}
+  ogType="article"
+  jsonLd={articleJsonLd(entry, Astro.url.pathname)}
+>
+  <article>
+    <header class="max-w-prose">
+      <h1 class="text-3xl font-semibold tracking-tight sm:text-4xl">{entry.data.title}</h1>
+      <p class="text-ink-muted mt-3 text-lg">{entry.data.description}</p>
+      <p class="text-ink-muted mt-4 flex flex-wrap items-center gap-2 text-sm">
+        <span>{entry.data.author}</span>
+        <span aria-hidden="true">·</span>
+        <time datetime={toDateAttribute(entry.data.publishedAt)}>
+          {formatDate(entry.data.publishedAt)}
+        </time>
+        {entry.data.updatedAt !== undefined && (
+          <>
+            <span aria-hidden="true">·</span>
+            <span>
+              Updated{' '}
+              <time datetime={toDateAttribute(entry.data.updatedAt)}>
+                {formatDate(entry.data.updatedAt)}
+              </time>
+            </span>
+          </>
+        )}
+        <span aria-hidden="true">·</span>
+        <span>{reading.label}</span>
+      </p>
+      <p class="text-ink-muted mt-2 flex flex-wrap items-center gap-2 text-xs">
+        <a href={categoryHref(termSlug(entry.data.category))} class="no-underline hover:underline">
+          {entry.data.category}
+        </a>
+        {entry.data.tags.length > 0 && (
+          <>
+            <span aria-hidden="true">·</span>
+            <span class="flex flex-wrap items-center gap-2">
+              {entry.data.tags.map((tag) => (
+                <a href={tagHref(termSlug(tag))} class="no-underline hover:underline">
+                  {tag}
+                </a>
+              ))}
+            </span>
+          </>
+        )}
+      </p>
+    </header>
+
+    <div class="mt-8 gap-10 lg:grid lg:grid-cols-[minmax(0,1fr)_16rem]">
+      {toc.length > 1 && (
+        <nav class="mb-8 lg:col-start-2 lg:row-start-1 lg:mb-0" aria-labelledby="toc-heading">
+          <h2 id="toc-heading" class="text-ink-muted text-sm font-semibold tracking-wide uppercase">
+            On this page
+          </h2>
+          <ol class="mt-2 mb-0 list-none space-y-1 p-0 text-sm">
+            {toc.map((heading) => (
+              <li class={heading.depth === 3 ? 'pl-3' : undefined}>
+                <a href={`#${heading.slug}`} class="text-ink-muted no-underline hover:underline">
+                  {heading.text}
+                </a>
+              </li>
+            ))}
+          </ol>
+        </nav>
+      )}
+      <div class="min-w-0 lg:col-start-1 lg:row-start-1">
+        <Prose>
+          <Content />
+        </Prose>
+      </div>
+    </div>
+
+    <p class="text-ink-muted mt-12 text-sm">
+      <a href="/blog" class="no-underline hover:underline">
+        ← All articles
+      </a>
+    </p>
+  </article>
+</BaseLayout>

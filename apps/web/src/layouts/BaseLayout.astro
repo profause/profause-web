@@ -1,23 +1,100 @@
 ---
 import '../styles/global.css';
+import SiteFooter from '../components/SiteFooter.astro';
+import SiteHeader from '../components/SiteHeader.astro';
+import { themeInitScript } from '../lib/theme';
+import { canonicalUrl, openGraph, serializeJsonLd } from '../lib/seo';
+import { SITE } from '../lib/site';
 
 interface Props {
-  title: string;
+  /** Page title without the site name. Omit on the home page. */
+  title?: string;
+  /** Page description; defaults to the site description. */
   description?: string;
+  /** Skips the shell and the SEO block (nothing uses it yet; kept for embeds). */
+  bare?: boolean;
+  /** Keep the page out of search results (the 404 page). */
+  noindex?: boolean;
+  /** Open Graph object type; article pages pass `article`. */
+  ogType?: 'website' | 'article';
+  /** Structured data for this page, serialised by `serializeJsonLd`. */
+  jsonLd?: unknown;
 }
 
-const { title, description } = Astro.props;
+const {
+  title,
+  description = SITE.description,
+  bare = false,
+  noindex = false,
+  ogType = 'website',
+  jsonLd,
+} = Astro.props;
+
+const pageTitle = title === undefined ? SITE.title : `${title} — ${SITE.name}`;
+const colorSchemeScript = themeInitScript();
+// `Astro.url.pathname` is the served path (ADR-005), so the canonical derived from it
+// is the URL hosting answers with 200 — never the `.html` file or a trailing slash.
+const canonical = canonicalUrl(Astro.url.pathname);
+const og = openGraph({ title: pageTitle, description, pathname: Astro.url.pathname, type: ogType });
+const structuredData = jsonLd === undefined ? undefined : serializeJsonLd(jsonLd);
 ---
 
 <!doctype html>
-<html lang="en">
+<html lang={SITE.lang}>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>{title}</title>
-    {description && <meta name="description" content={description} />}
+    <!--
+      P2-01: the scheme has to be known before the first paint, so the meta and the
+      script that applies the stored choice come first — ahead of the stylesheet
+      Astro injects. The script is a constant from src/lib/theme.ts, never content.
+    -->
+    <meta name="color-scheme" content="light dark" />
+    <script is:inline set:html={colorSchemeScript} />
+    <title>{pageTitle}</title>
+    <meta name="description" content={description} />
+    {
+      /* A noindex page has no canonical: pointing one at a 404 tells crawlers the
+         address is a real page, which is the opposite of what the meta says. */
+      noindex ? <meta name="robots" content="noindex" /> : <link rel="canonical" href={canonical} />
+    }
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+
+    <meta property="og:type" content={og.type} />
+    <meta property="og:site_name" content={og.siteName} />
+    <meta property="og:locale" content={og.locale} />
+    <meta property="og:title" content={og.title} />
+    <meta property="og:description" content={og.description} />
+    <meta property="og:url" content={og.url} />
+    <meta property="og:image" content={og.image} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content={`${SITE.name} — ${SITE.description}`} />
+
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={og.title} />
+    <meta name="twitter:description" content={og.description} />
+    <meta name="twitter:image" content={og.image} />
+
+    {structuredData !== undefined && (
+      <script type="application/ld+json" set:html={structuredData} />
+    )}
   </head>
-  <body class="bg-white font-sans text-slate-900 antialiased dark:bg-slate-950 dark:text-slate-100">
-    <slot />
+  <body class="bg-canvas text-ink min-h-svh antialiased">
+    {!bare && (
+      <>
+        <a
+          href="#main"
+          class="sr-only focus:not-sr-only focus:bg-canvas focus:text-ink focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-md focus:px-4 focus:py-2 focus:shadow"
+        >
+          Skip to content
+        </a>
+        <SiteHeader />
+      </>
+    )}
+    <main id="main" tabindex="-1" class="mx-auto w-full max-w-6xl px-4 py-10 sm:px-6 sm:py-14">
+      <slot />
+    </main>
+    {!bare && <SiteFooter />}
   </body>
 </html>

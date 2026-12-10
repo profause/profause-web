@@ -1,0 +1,68 @@
+---
+/**
+ * Blog pages 2…n (P3-02). Page 1 is `/blog`, so `getStaticPaths` drops page 1 rather
+ * than generating a second route for the same list.
+ *
+ * The page size is `BLOG_PAGE_SIZE`, imported rather than repeated, and the hrefs come
+ * from `paginationHref`, so a pager link cannot point at a page that was not generated.
+ */
+import { getCollection } from 'astro:content';
+import type { GetStaticPaths } from 'astro';
+import ArticleCard from '../../../components/ArticleCard.astro';
+import BaseLayout from '../../../layouts/BaseLayout.astro';
+import { BLOG_HREF, BLOG_PAGE_SIZE } from '../../../lib/blog-urls';
+import { paginate, paginationHref, publishedPosts } from '../../../lib/content';
+
+export const getStaticPaths = (async () => {
+  const posts = publishedPosts(await getCollection('blog'));
+
+  return paginate(posts, { pageSize: BLOG_PAGE_SIZE, basePath: BLOG_HREF })
+    .filter((page) => page.number > 1)
+    .map((page) => ({
+      params: { page: String(page.number) },
+      props: { page, total: posts.length },
+    }));
+}) satisfies GetStaticPaths;
+
+const { page, total } = Astro.props;
+const hasNewer = page.number > 2;
+const hasOlder = page.number * BLOG_PAGE_SIZE < total;
+---
+
+<BaseLayout
+  title={`Blog — page ${page.number}`}
+  description={`Long-form writing on backend, frontend, infrastructure and AI — page ${page.number} of the archive.`}
+>
+  <h1 class="text-3xl font-semibold tracking-tight sm:text-4xl">Blog</h1>
+  <p class="text-ink-muted mt-4 max-w-prose text-lg">Page {page.number} of the archive.</p>
+
+  <div class="mt-8 max-w-prose">
+    {page.items.map((entry) => (
+      <ArticleCard
+        title={entry.data.title}
+        description={entry.data.description}
+        href={`/blog/${entry.id}`}
+        publishedAt={entry.data.publishedAt}
+        category={entry.data.category}
+        tags={entry.data.tags}
+        headingLevel={2}
+      />
+    ))}
+  </div>
+
+  <nav class="mt-10 flex items-baseline gap-6 text-sm" aria-label="Pagination">
+    {hasNewer && (
+      <a href={paginationHref(BLOG_HREF, page.number - 1)} class="no-underline hover:underline">
+        ← Newer posts
+      </a>
+    )}
+    <a href={paginationHref(BLOG_HREF, 1)} class="no-underline hover:underline">
+      Back to page 1
+    </a>
+    {hasOlder && (
+      <a href={paginationHref(BLOG_HREF, page.number + 1)} class="no-underline hover:underline">
+        Older posts →
+      </a>
+    )}
+  </nav>
+</BaseLayout>

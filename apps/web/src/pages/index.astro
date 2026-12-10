@@ -1,15 +1,109 @@
 ---
+/**
+ * Home page (P2-03): intro, featured projects, latest articles, latest news.
+ *
+ * Every collection-backed section has an explicit empty state, because the collections
+ * legitimately start empty (a fresh clone with no entries, or a branch where content
+ * has not landed yet) and a heading followed by nothing reads as a broken page.
+ *
+ * What is published, and in what order, comes from `src/lib/content/**` (P3-02):
+ * `publishedPosts`/`publishedProjects` are the only place a draft is excluded, so this
+ * page cannot disagree with the blog index, the detail routes or the sitemap about
+ * which entries exist.
+ */
+import { getCollection } from 'astro:content';
+import ArticleCard from '../components/ArticleCard.astro';
+import NewsList from '../components/NewsList.astro';
+import ProjectCard from '../components/ProjectCard.astro';
+import Section from '../components/Section.astro';
 import BaseLayout from '../layouts/BaseLayout.astro';
+import { publishedPosts, publishedProjects } from '../lib/content';
+import { NEWS_FIXTURE } from '../data/news.fixture';
+import { selectPublicNews } from '../lib/news';
+import { SITE } from '../lib/site';
+
+const projects = publishedProjects(await getCollection('projects'));
+
+// Featured first; if nobody marked a project as featured yet, show the most recent
+// ones rather than an empty section on the site's front door.
+const featuredProjects = (
+  projects.some((entry) => entry.data.featured)
+    ? projects.filter((entry) => entry.data.featured)
+    : projects
+).slice(0, 2);
+
+const articles = publishedPosts(await getCollection('blog')).slice(0, 3);
+
+const news = selectPublicNews(NEWS_FIXTURE).slice(0, 3);
 ---
 
-<BaseLayout
-  title="profause — engineering notes"
-  description="Articles, projects and curated engineering news."
->
-  <main class="mx-auto max-w-2xl px-6 py-16">
-    <h1 class="text-3xl font-semibold tracking-tight">profause</h1>
-    <p class="mt-4 text-lg text-slate-600 dark:text-slate-400">
-      Placeholder home page from Phase 1. The public site is built in Phase 2.
-    </p>
-  </main>
+<BaseLayout>
+  <h1 class="max-w-prose text-4xl font-semibold tracking-tight sm:text-5xl">{SITE.name}</h1>
+  <p class="text-ink-muted mt-4 max-w-prose text-lg">{SITE.description}</p>
+  <p class="mt-6 flex flex-wrap gap-4 text-sm">
+    <a href="/blog" class="no-underline hover:underline">
+      Read the blog
+    </a>
+    <a href="/projects" class="no-underline hover:underline">
+      See the projects
+    </a>
+    <a href="/news" class="no-underline hover:underline">
+      Curated news
+    </a>
+  </p>
+
+  <Section
+    id="projects"
+    title="Featured projects"
+    href="/projects"
+    linkLabel="All projects"
+    isEmpty={featuredProjects.length === 0}
+    empty="No projects published yet."
+  >
+    <ul class="m-0 grid list-none gap-4 p-0 sm:grid-cols-2">
+      {featuredProjects.map((entry) => (
+        <li>
+          <ProjectCard
+            title={entry.data.title}
+            summary={entry.data.summary}
+            stack={entry.data.stack}
+            href={`/projects/${entry.id}`}
+            repoUrl={entry.data.repoUrl}
+            liveUrl={entry.data.liveUrl}
+          />
+        </li>
+      ))}
+    </ul>
+  </Section>
+
+  <Section
+    id="articles"
+    title="Latest articles"
+    href="/blog"
+    linkLabel="All articles"
+    isEmpty={articles.length === 0}
+    empty="No articles published yet."
+  >
+    {articles.map((entry) => (
+      <ArticleCard
+        title={entry.data.title}
+        description={entry.data.description}
+        href={`/blog/${entry.id}`}
+        publishedAt={entry.data.publishedAt}
+        category={entry.data.category}
+        tags={entry.data.tags}
+      />
+    ))}
+  </Section>
+
+  <Section
+    id="news"
+    title="Latest news"
+    href="/news"
+    linkLabel="All news"
+    isEmpty={news.length === 0}
+    empty="No reviewed news yet."
+  >
+    <NewsList items={news} />
+  </Section>
 </BaseLayout>

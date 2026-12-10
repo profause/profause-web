@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="profause">
+  <rect width="32" height="32" rx="7" fill="#0f172a" />
+  <path d="M11 23V9h6.2c3.1 0 5 1.7 5 4.4s-1.9 4.5-5 4.5H14v5.1z" fill="#e9eef7" />
+  <circle cx="22.5" cy="22.5" r="1.8" fill="#9dc0ff" />
+</svg>
