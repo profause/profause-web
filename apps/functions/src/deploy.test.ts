@@ -1,9 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
+  assertDeclaredAndExternal,
   assertNoInlinedExternals,
   assertRequiresExternals,
   MUST_STAY_EXTERNAL,
+  REQUIRED_IN_BUNDLE,
 } from '../scripts/bundle-gate.mjs';
 
 /**
@@ -22,6 +24,14 @@ import {
  * that is not external fails. The gates that inspect the artifact live in
  * `scripts/bundle-gate.mjs` and are exercised below on synthetic input, so this file
  * tests the checks themselves rather than restating them.
+ *
+ * P4R-04 relaxed one gate and this file records why: ADR-006 deleted the recovery callable
+ * that was the only importer of `firebase-admin`, so `lib/index.js` no longer requires it.
+ * The artifact assertion is now "the bundle requires what it imports" (`REQUIRED_IN_BUNDLE`)
+ * plus "every must-stay-external package is declared and external" (`assertDeclaredAndExternal`),
+ * and the second half is what keeps an inlined or uninstalled SDK from shipping. Phase 5's
+ * ingestion imports the SDK again and `REQUIRED_IN_BUNDLE` grows with it — an edit to a
+ * pinned list, not a new gate.
  */
 interface PackageManifest {
   dependencies?: Record<string, string>;
@@ -246,25 +256,64 @@ describe('Functions deploy contract', () => {
     expect(() => assertNoInlinedExternals([])).toThrow(/no bundled inputs/);
   });
 
-  it('fails the build when the bundle drops an external require', () => {
-    expect(() => assertRequiresExternals('require("firebase-functions/v2/https")')).toThrow(
-      /does not require firebase-admin/,
+  it('requires exactly the externals the entry point imports', () => {
+    // Today that is `firebase-functions` alone: nothing in src/ imports the Admin SDK since
+    // P4R-04 deleted the callable. The list is pinned so that removing an import cannot
+    // quietly relax the check, and adding one has to update this row.
+    expect([...REQUIRED_IN_BUNDLE]).toEqual(['firebase-functions']);
+
+    expect(() => assertRequiresExternals('require("lodash")')).toThrow(
+      /does not require firebase-functions/,
     );
     expect(() =>
-      assertRequiresExternals(
-        'require("firebase-functions/v2/https"); require("firebase-admin/auth");',
-      ),
+      assertRequiresExternals('require("firebase-functions/v2/https"); exports.health = 1;'),
     ).not.toThrow();
   });
 
-  it('runs both artifact gates from scripts/build.mjs', () => {
-    // Source read, and the one claim this suite cannot make by importing: that the build
-    // actually calls the gates. `npm -w apps/functions run build` is the execution
+  it('does not require firebase-admin in the bundle while nothing imports it', () => {
+    // The other direction of the relaxation, and the control that shows it is a choice:
+    // a bundle with the SDK inlined and no require is accepted only because the manifest and
+    // the externals array are checked instead (the suite below). If Phase 5 imports the SDK
+    // and forgets to reinstate the artifact half, this row is where the reviewer looks.
+    expect([...MUST_STAY_EXTERNAL]).toContain('firebase-admin');
+    expect([...REQUIRED_IN_BUNDLE]).not.toContain('firebase-admin');
+    expect(() => assertRequiresExternals('require("firebase-functions/v2/https")')).not.toThrow();
+  });
+
+  it('accepts the real manifest and build config', () => {
+    // The live pair, so a change to either half fails here rather than at deploy time.
+    expect(() =>
+      assertDeclaredAndExternal(runtimeDeps, esbuildExternals(), MUST_STAY_EXTERNAL),
+    ).not.toThrow();
+  });
+
+  it('fails when a must-stay-external package is not declared as a dependency', () => {
+    expect(() =>
+      assertDeclaredAndExternal(
+        { 'firebase-functions': '7.4.0' },
+        esbuildExternals(),
+        MUST_STAY_EXTERNAL,
+      ),
+    ).toThrow(/not declared in dependencies: firebase-admin/);
+  });
+
+  it('fails when a must-stay-external package is missing from the externals array', () => {
+    // The state a revert of the amendment's build half produces: declared, so npm installs
+    // it, but not external, so esbuild inlines it — which is the one thing ADR-003 forbids.
+    expect(() =>
+      assertDeclaredAndExternal(runtimeDeps, ['firebase-functions'], MUST_STAY_EXTERNAL),
+    ).toThrow(/not listed in `external`: firebase-admin/);
+  });
+
+  it('runs every artifact gate from scripts/build.mjs', () => {
+    // Source read, and the one thing this suite cannot show by importing: that the build
+    // actually calls the gates — all three, including the relaxed pair. `npm -w apps/functions run build` is the execution
     // evidence; this keeps a refactor from removing the call and leaving the gates tested
     // but unused.
     const source = readFileSync(new URL('../scripts/build.mjs', import.meta.url), 'utf8');
 
     expect(source).toMatch(/assertNoInlinedExternals\(/);
+    expect(source).toMatch(/assertDeclaredAndExternal\(/);
     expect(source).toMatch(/assertRequiresExternals\(/);
   });
 

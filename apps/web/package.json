@@ -3,14 +3,13 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Public site and admin dashboard (Astro, static output).",
+  "description": "Public site (Astro, static output). No authentication, no admin route (ADR-006).",
   "scripts": {
     "dev": "astro dev",
     "build": "astro build",
     "preview": "astro preview",
     "check": "astro check",
     "test": "vitest run",
-    "test:rules": "vitest run --config vitest.rules.config.ts",
     "render-gate": "node scripts/render-gate.mjs",
     "check:browser": "node scripts/verify/browser.mjs"
   },
@@ -20,7 +19,6 @@
     "@profause-web/shared": "*",
     "@tailwindcss/vite": "4.3.5",
     "astro": "7.5.0",
-    "firebase": "13.5.0",
     "tailwindcss": "4.3.5",
     "zod": "4.6.7"
   },
@@ -28,7 +26,6 @@
     "@astrojs/check": "0.9.12",
     "@astrojs/react": "7.1.10",
     "@axe-core/playwright": "4.14.1",
-    "@firebase/rules-unit-testing": "6.0.0",
     "@keystatic/astro": "6.0.0",
     "@keystatic/core": "0.6.10",
     "@types/react": "19.3.3",

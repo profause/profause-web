@@ -1,41 +1,31 @@
 rules_version = '2';
 
-// Storage security rules for profause-web — P4-05.
+// Storage security rules for profause-web — P4R-02 (ADR-006: no authentication).
 //
 // One layout, one rule: editorial cover images for news items live under
-// news/covers/{newsId}/, are written only by an administrator, and are limited to
-// image content types and 5 MB. Everything else in the bucket is denied to everybody.
+// news/covers/{newsId}/, anybody may read them (the public site serves them from the
+// download URL recorded on the item) and **no client writes anything**, with or without
+// a token.
 //
-// A known limitation, recorded in docs/FIREBASE.md §3: Storage rules cannot read
-// Firestore, so "public reads only for objects referenced by published content" is
-// approximated by the path. The cover of a *draft* is readable by anyone who knows its
-// URL; nothing else is readable at all. Tightening that needs a Function that copies a
-// cover to a public prefix on publish, which Phase 4 does not build.
+// The content-type and 5 MB limits that Phase 4 enforced here are now enforced by the
+// writer: `tools/editorial cover` (P4R-03) validates a file before it uploads it, and the
+// Admin SDK bypasses these rules, so a rule cannot bound what it never sees. What the
+// rules still guarantee is that nobody else can put an object in the bucket at all.
+//
+// Known limitation, unchanged and recorded in docs/FIREBASE.md §3: Storage rules cannot
+// read Firestore, so "public reads only for objects referenced by published content"
+// (docs/ARCHITECTURE.md §7) is approximated by the path. The cover of a *draft* is
+// readable by anyone who knows its URL; nothing else in the bucket is readable at all.
 service firebase.storage {
   match /b/{bucket}/o {
-    function isAdmin() {
-      return request.auth != null && request.auth.token.get('admin', false) == true;
-    }
-
-    function isImage() {
-      return request.resource.contentType.matches('image/.*');
-    }
-
-    function withinSizeLimit() {
-      return request.resource.size <= 5 * 1024 * 1024;
-    }
-
     match /news/covers/{newsId}/{fileName} {
-      // Public: a cover for published news is served to the public site.
       allow read: if true;
 
-      // `create` and `update` carry the new object in request.resource; `delete` does not,
-      // so it cannot be judged by content type or size and is a separate rule.
-      allow create, update: if isAdmin() && isImage() && withinSizeLimit();
-      allow delete: if isAdmin();
+      // `create`, `update` and `delete` alike: there is no client write path.
+      allow write: if false;
     }
 
-    // Default posture: no other path is readable or writable, including by an admin.
+    // Default posture: no other path is readable or writable.
     match /{allPaths=**} {
       allow read, write: if false;
     }

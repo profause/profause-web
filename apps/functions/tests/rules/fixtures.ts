@@ -8,27 +8,14 @@ import {
 } from '@profause-web/shared';
 
 /**
- * Fixtures for the rule tests. Every fixture is parsed by the shared zod contract
- * before it is handed to Firestore, so a rule test can never pass on a document the
- * application could not have produced (docs/ARCHITECTURE.md §5).
+ * Fixtures for the rule tests. Every fixture is parsed by the shared zod contract before
+ * it is handed to Firestore, so a rule test can never pass on a document the application
+ * could not have produced (docs/ARCHITECTURE.md §5).
  *
- * The addresses here are placeholders (`example.test`) on purpose: the real
- * administrator's address is a decision record and env/config value, never a literal
- * in source (ADR-004).
+ * There are no identity constants here any more (P4R-02): ADR-006 removed authentication,
+ * so the suites below never mint a token to prove a denial. `rule-token` in the Firestore
+ * suite exists only to show that a token changes nothing.
  */
-
-export const ADMIN_UID = 'uid-admin-0001';
-export const ADMIN_EMAIL = 'admin@example.test';
-export const OTHER_ADMIN_UID = 'uid-admin-0002';
-export const OTHER_ADMIN_EMAIL = 'second-admin@example.test';
-export const USER_UID = 'uid-reader-0001';
-export const USER_EMAIL = 'reader@example.test';
-
-/** Custom claims for an administrator token. */
-export const ADMIN_CLAIMS = { admin: true, email: ADMIN_EMAIL } as const;
-
-/** Claims a signed-in but unauthorized user carries — used to prove denial, not to pass. */
-export const READER_CLAIMS = { email: USER_EMAIL } as const;
 
 const FINGERPRINT = 'd'.repeat(64);
 
@@ -59,8 +46,8 @@ export function reviewEventFixture(overrides: Partial<ReviewEvent> = {}): Review
     id: 'event-0001',
     newsItemId: 'news-0001',
     action: 'approve',
-    actorUid: ADMIN_UID,
-    actorEmail: ADMIN_EMAIL,
+    actorUid: 'operator@example.test',
+    actorEmail: 'operator@example.test',
     at: '2026-12-09T13:00:00Z',
     ...overrides,
   };

@@ -4,6 +4,7 @@
  * runtime one.
  */
 export declare const MUST_STAY_EXTERNAL: readonly string[];
+export declare const REQUIRED_IN_BUNDLE: readonly string[];
 
 export declare function assertNoInlinedExternals(
   bundledInputs: readonly string[],
@@ -12,5 +13,11 @@ export declare function assertNoInlinedExternals(
 
 export declare function assertRequiresExternals(
   bundleSource: string,
+  requiredInBundle?: readonly string[],
+): void;
+
+export declare function assertDeclaredAndExternal(
+  declaredDependencies: Readonly<Record<string, string>>,
+  externals: readonly string[],
   mustStayExternal?: readonly string[],
 ): void;

@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
 
 /**
- * Emulator harness for the security-rule tests (P4-04, P4-05).
+ * Emulator harness for the security-rule tests (P4R-02).
  *
  * These tests only ever run inside `firebase emulators:exec`, never against the real
  * project and never as part of `npm test` (which has no emulator). The rules under test
@@ -11,7 +11,7 @@ import { initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/
  * drifted from what would be deployed.
  */
 
-/** apps/web/tests/rules/ -> repository root. */
+/** apps/functions/tests/rules/ -> repository root. */
 const REPO_ROOT = new URL('../../../../', import.meta.url);
 
 export function readRules(fileName: 'firestore.rules' | 'storage.rules'): string {
