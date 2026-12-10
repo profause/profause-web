@@ -53,7 +53,10 @@ export const newsItemBaseSchema = z.object({
 });
 
 /** Invariant 3 (docs/ARCHITECTURE.md §5): a published item must have a slug. */
-export function publishedRequiresSlug(item: { status: NewsStatus; slug?: string }): boolean {
+export function publishedRequiresSlug(item: {
+  status: NewsStatus;
+  slug?: string | undefined;
+}): boolean {
   return item.status !== 'published' || (item.slug !== undefined && item.slug.length > 0);
 }
 

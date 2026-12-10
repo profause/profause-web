@@ -39,11 +39,11 @@ export interface NewsItem {
   collectedAt: string;
   status: NewsStatus;
   /** Required once status === "published". */
-  slug?: string;
+  slug?: string | undefined;
   /** Editor-written, overrides description in the UI. */
-  summary?: string;
-  reviewedAt?: string;
+  summary?: string | undefined;
+  reviewedAt?: string | undefined;
   /** Admin uid. */
-  reviewedBy?: string;
-  updatedAt?: string;
+  reviewedBy?: string | undefined;
+  updatedAt?: string | undefined;
 }

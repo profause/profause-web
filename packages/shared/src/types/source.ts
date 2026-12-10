@@ -9,7 +9,7 @@ export interface NewsSource {
   enabled: boolean;
   categories: NewsCategory[];
   /** ISO 8601. */
-  lastFetchedAt?: string;
-  lastStatus?: 'ok' | 'error';
-  lastError?: string;
+  lastFetchedAt?: string | undefined;
+  lastStatus?: 'ok' | 'error' | undefined;
+  lastError?: string | undefined;
 }

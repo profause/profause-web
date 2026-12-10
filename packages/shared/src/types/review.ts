@@ -10,6 +10,6 @@ export interface ReviewEvent {
   actorEmail: string;
   /** ISO 8601. */
   at: string;
-  note?: string;
-  changes?: Record<string, { before: unknown; after: unknown }>;
+  note?: string | undefined;
+  changes?: Record<string, { before: unknown; after: unknown }> | undefined;
 }
