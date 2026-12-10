@@ -25,19 +25,28 @@ function readExample(): Map<string, string> {
 describe('.env.example', () => {
   const example = readExample();
 
-  it('documents every public key the web app requires', () => {
-    for (const key of publicEnvKeys) {
-      expect(example.has(key), `.env.example is missing ${key}`).toBe(true);
-      expect(example.get(key), `${key} has no placeholder value`).not.toBe('');
-    }
+  /**
+   * The emptiness is asserted by name rather than iterated: the old check was a `for` over
+   * this same list, which over an empty list passes whatever the template says — the
+   * fails-open shape. Adding a browser-visible key is a decision against ADR-006, so it
+   * takes two edits — this expectation, and the template parity below — plus a reason in
+   * the diff. The schema here; the template below.
+   */
+  it('declares no browser key at all, because the public site reads no environment (ADR-006)', () => {
+    expect(publicEnvKeys, 'a PUBLIC_ key is a browser-side config; ADR-006 removed them').toEqual(
+      [],
+    );
   });
 
-  it('declares no public key that the schema does not know about', () => {
+  it('declares exactly the public keys the schema knows about, which today is none', () => {
+    // The template is the only env file in git, so a `PUBLIC_*` line here is the first
+    // sign of a browser-side config coming back. The other half — a schema key the
+    // template does not document — is the expectation above.
     const examplePublicKeys = [...example.keys()].filter((key) => key.startsWith('PUBLIC_'));
     expect(examplePublicKeys.sort()).toEqual([...publicEnvKeys].sort());
   });
 
-  it('documents the CI-only service account without exposing it to the browser', () => {
+  it('keeps the Admin SDK credential out of the browser and unfilled', () => {
     expect(example.get('FIREBASE_SERVICE_ACCOUNT_JSON')).toBe('');
     expect(example.has('PUBLIC_FIREBASE_SERVICE_ACCOUNT_JSON')).toBe(false);
   });
