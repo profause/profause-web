@@ -7,7 +7,7 @@ deployed dashboard and no browser Firebase SDK in `apps/web`: Phase 4's authenti
 deleted, not disabled. What is left is a data model, rules that deny every client write, and
 writes that arrive only through the Admin SDK — the news pipeline (Phase 5) and the local
 editorial CLI (`tools/editorial`, P4R-03). §4 records what the claim path was and why nothing
-replaces it; P4R-04 deletes its last code.
+replaces it; P4R-04 deleted its last code.
 
 It documents what this repository deploys: `firestore.rules`, `firestore.indexes.json`,
 `storage.rules`, the editorial access path and the emulator commands. Contracts live in
@@ -47,8 +47,10 @@ dedupe identity; rewriting one would let a duplicate slip past invariant 1. Ever
 editor owns — `title`, `description`, `summary`, `category`, `tags`, `status`, `slug`,
 `coverImage`, review fields — is mutable. This used to be `identityUnchanged()` in
 `firestore.rules`; it moved to the writer with ADR-006, because a rule cannot see a write the
-Admin SDK makes. `tools/editorial` has no command that rewrites an identity field, and P4R-03
-asserts that.
+Admin SDK makes. `tools/editorial`'s `edit` command takes exactly four keys — `summary`,
+`tags`, `category`, `coverImage` — as a typed object (P4R-03), so no command can even *name* an
+identity field; that is a structural guarantee rather than an assertion over a write it would
+have to guess at.
 
 ## 2. Queries and their indexes
 
@@ -162,10 +164,39 @@ one machine, not an identity system. It records `EDITORIAL_OPERATOR` (`name <ema
 and it bypasses both validation and `reviewEvents` — which is why it is a fallback and not the
 workflow.
 
-`src/admin/app.ts` keeps the one Admin SDK initialiser both paths need. It has no caller in the
-deployed bundle today, so `scripts/bundle-gate.mjs` checks that `firebase-admin` is *declared and
-externalised* rather than that `lib/index.js` requires it; Phase 5's ingestion imports the SDK and
-restores the artifact half of that check.
+### The CLI's commands, and the two initialisers
+
+Run it from the repository root: `npm run editorial -- <command> [options]`. **The double dash is
+load-bearing**, not style: without it npm reads a flag such as `--status` itself and passes the
+rest as positionals, so the CLI exits 1 with `error: expected no arguments`. `npm run editorial --
+--help` prints the canonical list, and it is canonical because it is the CLI's own text:
+
+```
+list [--status <status>]        news items, newest published first; all statuses when omitted
+show <id>                       one item and its review events, as JSON
+approve <id>                    pending_review → approved
+reject <id> --note <text>       pending_review or approved → rejected, recording the note
+publish <id> --slug <slug>      approved → published; sets slug and publishedAt
+unpublish <id>                  published → approved
+edit <id> [--summary <text>] [--tags a,b] [--category <category>] [--cover-image <ref>]
+cover <id> <file>               upload png/jpeg/gif/webp/avif (max 5 MB) and record its URL
+sources list | enable <id> | disable <id> | add --name <name> --feed-url <url> --category <c>
+```
+
+The workspace's `preeditorial` script builds `packages/shared` and then the CLI, so a clean clone
+runs the root command with nothing built by hand. Its target is either both emulator hosts with a
+`demo-` project or `FIREBASE_SERVICE_ACCOUNT_JSON`; `tools/editorial/src/env.ts` refuses a
+half-set pair, a real credential beside the emulators, and any host that is not loopback, so a
+mistake in the environment cannot quietly reach the real project.
+
+There are two Admin SDK initialisers and they are deliberately not one:
+`apps/functions/src/admin/app.ts` for Functions, `tools/editorial/src/admin.ts` for the CLI. A
+Functions instance may be *handed* an app by the runtime (`getApps()[0] ?? initializeApp()`),
+while the CLI owns exactly one and treats a second initialisation as a bug. Neither has a caller
+in the deployed bundle today — P4R-04 deleted the recovery callable that was `firebase-admin`'s
+only importer — so `apps/functions/scripts/bundle-gate.mjs` checks that `firebase-admin` is
+*declared and externalised* rather than that `lib/index.js` requires it; Phase 5's ingestion
+imports the SDK and restores the artifact half of that check.
 
 ## 5. Local verification
 
@@ -194,6 +225,24 @@ npm -w apps/functions run build
 npx firebase emulators:exec --only functions --project demo-profause-web \
   'npm -w apps/functions run test:functions'
 ```
+
+```bash
+# The editorial CLI's suite (P4R-03): the two emulators again, plus the operator who is
+# recorded on every event the suite writes.
+EDITORIAL_OPERATOR='Your Name <you@example.com>' \
+  npx firebase emulators:exec --only firestore,storage --project demo-profause-web \
+  'npm -w tools/editorial run test:emulator'
+```
+
+That suite refuses rather than skips. `tests/emulator/global-setup.ts` runs `guard.ts` before
+collection and prints its subject (both hosts, the project, "no service account", the operator);
+with either host unset, a credential present, or a host that is not loopback, it exits 1 with
+**zero tests** — a documented rule cannot do that, and a suite that quietly skipped would report
+the same green as one that ran. The repository's `firebase.json` uses ports 8080/9199, which are
+host-wide: when another lane holds them, a temporary `--config` on other ports is the fix, and it
+needs **absolute** paths for `firestore.rules` and `storage.rules`, because a relative path in a
+temp config resolves from the config's own directory and fails with
+`Error: File not found`.
 
 The served bundle identifies itself. `scripts/build.mjs` hashes `src/**` and
 `apps/functions/package.json` into a build id, writes it into `lib/index.js` and
@@ -229,7 +278,7 @@ merging P4-02/P4-04 into `main` went red until `npm install` was run there.
   Phase 4 documented are moot rather than pending.
 - `firebase.json` emulator ports, hosting and the deploy path belong to L1/L6.
 - The nightly news snapshot and publish dispatch (ADR-002) are Phase 5.
-- `tools/editorial` (P4R-03) is the replacement for the dashboard; this document gains its
-  command runbook when it lands.
+- `tools/editorial` (P4R-03) is the replacement for the dashboard: §4 carries its commands and
+  §5 its emulator run. It is a local tool, never uploaded by `firebase deploy`.
 - Nothing was deployed from this host: the Cloud Functions API is disabled on `profause-web`,
   and a deploy is not this lane's to run.
