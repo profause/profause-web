@@ -141,11 +141,11 @@ Depends on: P4-02/04 contracts accepted and ADR approval of the news schema. Own
 
 1. **Firebase project** — **answered 2026-12-10**: existing project `profause-web` (project number `529026543852`), already carrying one web app (`1:529026543852:web:6064622efd0a3430f935c9`, display name `web`). The Firebase CLI on this machine is authenticated as `profause@gmail.com`, which sees the project. **Still open:** billing — the Blaze plan and the account that owns it were not confirmed, and Functions deploy (P6-03) and its service account need it.
 2. **GitHub repository**: where should `profause-web` live (owner/name, public or private)? Needed for Keystatic GitHub mode, CI and the deploy dispatch.
-3. **Sign-in method** — **answered 2026-12-10**: Google, through the Firebase Auth Google provider; no email/password. **Still open:** which Google email(s) are administrators — needed to bootstrap the `admin` claim (ADR-004) and to name the one account that must never be able to be locked out. Also a console step for the owner: enable the Google provider on `profause-web` and add `profause.online` to the authorized domains; this host's CLI cannot manage identity providers.
+3. **Sign-in method** — **answered 2026-12-10**: Google, through the Firebase Auth Google provider; no email/password. **Administrator, also answered 2026-12-10:** `profause@gmail.com`, a single account (ADR-004 records the consequences: keep the address in env/config, and the bootstrap allow-list is the recovery path if that account is ever lost). **Owner action still open:** enable the Google provider on `profause-web` and add `profause.online` to the authorized domains; this host's CLI cannot manage identity providers.
 4. **Keystatic in production**: local-only editing plus git (ADR-001 default), SSR-hosted Keystatic, or Keystatic Cloud? Local-only needs no extra infrastructure but means editing MDX on this machine, not in the deployed browser.
 5. **News freshness tolerance**: nightly rebuild (static, SEO-friendly, up to ~24 h delay) or client-side fetch (instant, weaker SEO)? ADR-002 default is nightly + publish dispatch.
 6. **Domain for `site`** — **answered 2026-12-10**: apex `profause.online`. `site: 'https://profause.online'` (no `www`), so canonicals, `og:url` and the sitemap use the apex with `https`, and hosting redirects the `www` and `.html` forms to it. P2-08 is unblocked.
-7. **Still unanswered, not blocking Phase 2/3/4 code:** the admin email(s) (item 3), where the GitHub repository lives (item 2), Keystatic in production (item 4), news freshness (item 5 — ADR-002 default applies unless overruled), and the Blaze plan (item 1).
+7. **Still unanswered, not blocking Phase 2/3/4 code:** where the GitHub repository lives (item 2), Keystatic in production (item 4), news freshness (item 5 — ADR-002 default applies unless overruled), and the Blaze plan (item 1).
 
 ## 10. Task report format (required from every agent)
 
@@ -170,6 +170,6 @@ Remaining work:
 | P1-01…P1-09 | SWE | done — merged `4e644f5` (2026-12-10) |
 | P2-01…P2-09 | L2 (Frontend) | dispatched 2026-12-10 — branch `feat/phase2-public-site` |
 | P3-01…P3-07 | L3 (Content) | dispatched 2026-12-10 — branch `feat/phase3-content` |
-| P4-01…P4-07 | L4 (Firebase) | dispatched 2026-12-10 — branch `feat/phase4-firebase`; the admin email(s) and the Google-provider console step are still open |
+| P4-01…P4-07 | L4 (Firebase) | dispatched 2026-12-10 — branch `feat/phase4-firebase`; decisions 1 and 3 both answered; the Google-provider console step is the only owner action left |
 | P5-01…P5-08 | L5 | blocked on P4 contracts |
 | P6-01…P6-08 | L6 | blocked on P1 gate + decisions 1,2 |
