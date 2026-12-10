@@ -230,6 +230,66 @@ describe('script scope', () => {
     ).toContain('module 2 — sweep /\\.(m?js)$/i read 0 file(s), 2 inline body(ies) scanned');
   });
 
+  it('runs an unterminated script to the end of the document (F54)', () => {
+    // An unclosed script swallows the document, so its attributes must still be read and its
+    // body must still reach the string id — requiring `</script>` hid both.
+    const unclosed = checks(
+      fixture({
+        'index.html': page('<script src="https://www.gstatic.com/firebasejs/10/app.js">'),
+      }),
+    );
+    expect(unclosed.get('no script tag loads from another origin')?.ok).toBe(false);
+    expect(unclosed.get('no script tag loads from another origin')?.detail).toContain(
+      'index.html loads "https://www.gstatic.com/firebasejs/10/app.js"',
+    );
+    expect(unclosed.get('every script src resolves to an emitted file')?.ok).toBe(false);
+    expect(
+      unclosed.get('the script scan reads scripts (a pass must not mean zero)')?.detail,
+    ).toContain('1 script tag(s) with src');
+
+    // The same form inline: an unterminated body naming the sdk still reds the string id.
+    const unclosedBody = checks(fixture({ 'index.html': page('<script>window.sdk = "firebase"') }));
+    expect(unclosedBody.get('no firebase in emitted script')?.ok).toBe(false);
+    expect(unclosedBody.get('no firebase in emitted script')?.detail).toContain(
+      'index.html (inline script)',
+    );
+  });
+
+  it('keeps every closed-tag verdict, so the unclosed fix is not a defect in closed ones', () => {
+    const closed = (body: string) =>
+      checks(
+        fixture({
+          'index.html': page(body),
+          '_astro/ok.js': 'export const ok = 1;\n',
+        }),
+      );
+
+    const cdn = closed('<script src="https://www.gstatic.com/firebasejs/10/app.js"></script>');
+    expect(cdn.get('no script tag loads from another origin')?.ok).toBe(false);
+    expect(cdn.get('every script src resolves to an emitted file')?.ok).toBe(false);
+    expect(cdn.get('no firebase in emitted script')?.ok).toBe(true);
+
+    const own = closed('<script src="/_astro/ok.js"></script>');
+    expect(own.get('no script tag loads from another origin')?.ok).toBe(true);
+    expect(own.get('every script src resolves to an emitted file')?.ok).toBe(true);
+
+    const sdk = closed('<script>window.sdk = "firebase";</script>');
+    expect(sdk.get('no firebase in emitted script')?.ok).toBe(false);
+    expect(sdk.get('no script tag loads from another origin')?.ok).toBe(true);
+
+    const prose = closed('<script type="application/ld+json">{"text":"Firebase"}</script>');
+    expect(prose.get('no firebase in emitted script')?.ok).toBe(true);
+    expect(
+      prose.get('the script scan reads scripts (a pass must not mean zero)')?.detail,
+    ).toContain('exempt ld+json 1');
+
+    // A `<script` inside a body is not another tag, and a longer body is not truncated.
+    const nested = closed('<script>const t = "<script>"; document.body.dataset.t = t;</script>');
+    expect(
+      nested.get('the script scan reads scripts (a pass must not mean zero)')?.detail,
+    ).toContain('untyped 1 —');
+  });
+
   it('exempts prose-in-a-script-tag by attribute, in any case and quoting, and nothing else', () => {
     const exempt = checks(
       fixture({
