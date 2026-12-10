@@ -19,9 +19,14 @@ command CI runs (`format:check`, `lint`, `check`, `test`, `build`).
 
 The **file name is the URL**, without the extension: `dedupe-keys-that-survive-the-feed.mdx` is
 `/blog/dedupe-keys-that-survive-the-feed`. Renaming a file changes the URL and nothing else — there is
-no frontmatter `slug` field, and no redirect is generated for the old one. Nested folders work and
-become part of the path (`2026/hello-world.mdx` → `/blog/2026/hello-world`); the three shipped
-articles are flat, and nested files are not sorted into years by any code.
+no frontmatter `slug` field, and no redirect is generated for the old one.
+
+**Entries are flat: one path segment, and that segment is the slug.** A file in a subdirectory
+(`2026/hello-world.mdx`) does not become `/blog/2026/hello-world` — it fails the build, with the
+entry's path and the reason, because the route is `/blog/[slug]` and a slug cannot carry a slash.
+A dated or nested URL scheme would change the sitemap, the tag and category pages, `relatedPosts`
+links and every canonical, so it is a product decision rather than an authoring habit; until one is
+made, put the file at the top of `src/content/blog/` and let the date live in `publishedAt`.
 
 MDX in git is the only source of truth for these two collections. Nothing else writes them, and they
 are never mirrored to Firestore (`docs/ARCHITECTURE.md` §4).
