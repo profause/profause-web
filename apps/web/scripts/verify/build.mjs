@@ -700,45 +700,72 @@ check(
       : `emitted: ${adminPaths.join(', ')}`,
   );
 
-  // The SDK, in **script scope**: every emitted `.js` file and every executable inline
-  // `<script>` body. The scope is a claim about the question ("is a browser SDK
-  // bundled?"), not a convenience: this site's own copy names "Firebase Hosting" as a
-  // technology in five emitted files, so a site-wide scan could only go green by
-  // deleting the sentence that describes the owner's project. The prose control — a
-  // planted page saying "Firebase" in text — is what proves text stays out of scope.
+  // The SDK, in **script scope**: every emitted `.js` file and every inline `<script>`
+  // body. The scope is a claim about the question ("is a browser SDK bundled?"), not a
+  // convenience: this site's own copy names "Firebase Hosting" as a technology in five
+  // emitted files, so a site-wide scan could only go green by deleting the sentence that
+  // describes the owner's project. The prose control — a planted page saying "Firebase"
+  // in text — is what proves text stays out of scope.
   //
+  // The predicate scans by default and exempts by name, which is the direction that fails
+  // loudly. Skipping types the check does not recognise would hide the signal it exists
+  // for: an `importmap` naming `gstatic.com/firebasejs` loads that SDK at runtime, so the
+  // module it names never appears under `dist` for the `.js` sweep to find, and an
+  // unlisted type would leave scope with no verdict at all.
+  const PROSE_SCRIPT_TYPES = new Set(['application/ld+json']);
+
   // Matching is case-insensitive because an inlined env script spells its identifiers
-  // `PUBLIC_FIREBASE_*`, `AIza…` keys aside. Bodies typed `application/ld+json` are
-  // excluded: that is an article's own prose in a script tag, so an article about
-  // Firebase would otherwise fail a gate about bundled code.
+  // `PUBLIC_FIREBASE_*`, `AIza…` keys aside. The set above is the one exemption, and it
+  // is prose-in-a-script-tag: an article's own words, which would otherwise fail a gate
+  // about bundled code.
+  const isEmpty = (body) => body.trim() === '';
   const scriptBodies = [];
+  const inlineCensus = new Map();
+  const exemptCensus = new Map();
   for (const file of emittedFiles.filter((name) => name.endsWith('.js'))) {
-    scriptBodies.push({ where: relativeToDist(file), body: readFileSync(file, 'utf8') });
+    const body = readFileSync(file, 'utf8');
+    // An empty file is not a body the scan could have read, and counting it as one is
+    // how a scan passes over nothing. An emptied inline body is the same shape: a
+    // `<script>` tag and nothing else.
+    if (isEmpty(body)) continue;
+    scriptBodies.push({ where: relativeToDist(file), body });
   }
   for (const file of emittedFiles.filter((name) => name.endsWith('.html'))) {
     const html = readFileSync(file, 'utf8');
     for (const [, attrs, body] of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)) {
       // An external script is the `.js` sweep's subject, not a second copy of it.
       if (/\bsrc\s*=/.test(attrs)) continue;
-      const type = /\btype\s*=\s*["']([^"']*)["']/.exec(attrs)?.[1].toLowerCase();
-      if (type !== undefined && type !== 'module' && !type.includes('javascript')) continue;
-      // An emptied body is a `<script>` tag and nothing else. Counting tags rather than
-      // content let the assertion below pass over a `dist` whose 67 inline bodies had
-      // all been stripped — the vacuity it exists to catch.
-      if (body.trim() === '') continue;
+      const type = /\btype\s*=\s*["']([^"']*)["']/.exec(attrs)?.[1].toLowerCase() ?? '';
+      const censusKey = type === '' ? 'untyped' : type.replace(/^application\//, '');
+      if (PROSE_SCRIPT_TYPES.has(type)) {
+        exemptCensus.set(censusKey, (exemptCensus.get(censusKey) ?? 0) + 1);
+        continue;
+      }
+      // The census counts tags, so a type nobody has thought of is reported rather than
+      // leaving scope; the scan counts content, so an empty body is not a body read.
+      inlineCensus.set(censusKey, (inlineCensus.get(censusKey) ?? 0) + 1);
+      if (isEmpty(body)) continue;
       scriptBodies.push({ where: `${relativeToDist(file)} (inline script)`, body });
     }
   }
 
   // A scan over zero bodies would be the fails-open shape this gate exists to remove,
   // and today it is not hypothetical: after P4R-01 the site emits no `.js` file at all
-  // and every script is inline.
+  // and every script is inline. The census rides this line: `untyped 22, module 45,
+  // exempt ld+json 3` is the artefact as measured, and a type appearing here that nobody
+  // expected is a decision someone has to make, rather than a body that quietly stopped
+  // being scanned.
+  const census = [
+    ...[...inlineCensus]
+      .sort(([a], [b]) => (a === 'untyped' ? -1 : b === 'untyped' ? 1 : a.localeCompare(b)))
+      .map(([type, count]) => `${type} ${count}`),
+    ...[...exemptCensus].map(([type, count]) => `exempt ${type} ${count}`),
+  ].join(', ');
+  const jsBodies = scriptBodies.filter(({ where }) => !where.endsWith('(inline script)')).length;
   check(
     'the script scan reads scripts (a pass must not mean zero)',
     scriptBodies.length > 0,
-    `${scriptBodies.filter(({ where }) => !where.endsWith('(inline script)')).length} .js file(s), ${
-      scriptBodies.filter(({ where }) => where.endsWith('(inline script)')).length
-    } inline script(s)`,
+    `types: ${census} — ${jsBodies} .js file(s), ${scriptBodies.length - jsBodies} inline body(ies) scanned`,
   );
 
   const mentionFirebase = scriptBodies.filter(({ body }) => /firebase/i.test(body));
