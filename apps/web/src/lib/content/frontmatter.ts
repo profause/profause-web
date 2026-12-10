@@ -1,31 +1,59 @@
+// Both imports are Astro's own copies of its frontmatter parser and are undeclared on
+// purpose: the dependency that matters is the one the build loads, and declaring either
+// would invite npm to install a second copy at a version of our choosing — exactly what
+// the same-tree assertion in `schemas.test.ts` exists to catch.
+import { extractFrontmatter } from '@astrojs/internal-helpers/frontmatter';
+import { isMap, isScalar, parseDocument, Scalar } from 'yaml';
 import { isIsoShapedDate, isRealCalendarDay, isZoneLessDateTime } from './schemas';
 
 /**
- * Source-text audit for the frontmatter date fields.
+ * Source audit for frontmatter date values that YAML has already reinterpreted.
  *
- * `schemas.ts` validates what reaches it, and by then an **unquoted** impossible
- * date is unrecoverable: YAML converts `publishedAt: 2026-02-30` into a `Date`
- * before the schema runs, V8 rolls it forward to 2 March, and the schema sees a
- * perfectly ordinary `2026-03-02`. Quoting the value keeps it a string and the
- * schema rejects it, so the same mistake is a build failure written one way and
- * a silent day-shift written the other:
+ * `schemas.ts` validates what reaches it, and by then an **unquoted** impossible date
+ * is unrecoverable: YAML converts `publishedAt: 2026-02-30` into a `Date` before the
+ * collection schema runs, V8 rolls it forward to 2 March, and the schema sees a
+ * perfectly ordinary `2026-03-02`. Quoting the value keeps it a string and the schema
+ * rejects it, so the same mistake is a build failure written one way and a silent
+ * day-shift written the other:
  *
  * ```
  * publishedAt: 2026-02-30    # reaches the schema as 2026-03-02, build passes
  * publishedAt: '2026-02-30'  # reaches the schema as text, build fails
  * ```
  *
- * Only the authored text can tell the two apart, so this module reads the files
- * themselves and `frontmatter.test.ts` runs it over `src/content/**` inside
- * `npm test`. Everything here is pure string work — no YAML parser, no Astro —
- * because the point is to inspect the bytes before a parser interprets them.
+ * **There is no line model here, and there must not be one.** This module used to read
+ * the frontmatter as text — a fence regex, a key regex, an indentation gate, a block
+ * scalar tracker and a BOM strip — and each round of review found another way of
+ * writing the same mapping that the model did not see: a flow mapping, a value on the
+ * next line, a tag, an anchor, a closing fence with a trailing space. Every one of them
+ * built green with the day moved. So the question "what is a field and what is its
+ * value" is answered by the parser, not by counting characters:
  *
- * A text-level reader can answer "nothing wrong" about lines it never really
- * understood, and every such line is a hole, so each is handled rather than assumed
- * away. Four of them are structural: a UTF-8 BOM before the opening `---` (D2), the
- * closing fence ending the file, a quoted key (both F1), and any line indented deeper
- * than the frontmatter's own mapping — which is both a block scalar's text (D3) and a
- * nested mapping's key (F2), and is why neither is read as a field.
+ * - `extractFrontmatter` is Astro's own splitter, so the three cases the regexes were
+ *   written for — a closing fence at EOF, trailing whitespace after it, a BOM — are
+ *   handled by the code that handles them during the build.
+ * - `parseDocument` runs with the same options Astro uses (`timestamp` tag, `merge`,
+ *   core schema), so the tree is the one the collection loader sees.
+ * - A root-mapping scalar whose value is a `Date` is a date value that YAML has already
+ *   reinterpreted. Its `range` slices to the text the author wrote — anchor and tag
+ *   syntax sit outside the range — and `YAML_TIMESTAMP` in `schemas.ts` decides whether
+ *   that text is a timestamp at all.
+ *
+ * The only text this module inspects is that value text; a nested mapping is not the
+ * root mapping, so `seo: { publishedAt: … }` stays the strict schema's business and the
+ * audit does not invent a line for it.
+ *
+ * Two shapes the tree exposes that this walk deliberately handles rather than ignores:
+ *
+ * - An **alias** (`updatedAt: *d`) is not a scalar and is skipped: the anchored field it
+ *   points at is a root item of its own and is audited there. Its written text is `*d`,
+ *   which is not a timestamp, so auditing it could only ever produce a wrong line.
+ * - A **merge key** (`<<: { publishedAt: … }`) resolves to fields that never appear as
+ *   root items, so a walk cannot see the date inside it — and `merge: true` means the
+ *   collection schema sees the merged field, not the `<<`. That is the one shape where
+ *   this audit would answer "nothing wrong" about a value it never looked at, so it
+ *   fails closed and asks for the fields to be written plainly. No entry needs a merge
+ *   key; a false failure is the cheap direction.
  */
 
 /** The date fields declared by the blog and project schemas (docs/ARCHITECTURE.md §5). */
@@ -36,107 +64,92 @@ export type DateField = (typeof DATE_FIELDS)[number];
 export type DateProblem = 'impossible-day' | 'missing-zone';
 
 export interface DateProblemFinding {
-  field: DateField;
-  /** The value as authored, with surrounding quotes removed. */
+  /** The mapping key, as written. */
+  field: string;
+  /** The value as authored, without surrounding quotes, a tag or an anchor. */
   value: string;
   /** 1-based line number inside the file. */
   line: number;
   problem: DateProblem;
 }
 
-/**
- * Anchored at the start of the **decoded** text, after a BOM has been stripped in
- * `findDateProblems` — not at byte 0. Windows editors write a BOM, and an anchor
- * that never matched one made the whole file invisible to this audit while the
- * YAML parser tolerated it: the impossible date inside built green.
- *
- * The closing fence may be the last thing in the file: an editor that does not end
- * the file with a newline is still a valid entry, and requiring `\n` after the
- * closing `---` skipped the whole file — the same "audit saw nothing" failure as
- * the BOM, from a different direction.
- */
-const FRONTMATTER_BLOCK = /^---(?:\r?\n([\s\S]*?))?\r?\n---(?:\r?\n|$)/;
-
-/**
- * A mapping key and its value. The key may be plain, double-quoted or single-quoted
- * — `"publishedAt": 2026-02-30` is a key to any YAML parser, and a pattern that only
- * knew plain keys read that line as "not a field" and let the date through.
- */
-const KEY_LINE = /^(\s*)(?:"([^"]*)"|'([^']*)'|([\w.-]+))\s*:\s*(.*?)$/;
-
 function isDateField(key: string): key is DateField {
   return (DATE_FIELDS as readonly string[]).includes(key);
 }
 
-/**
- * The value as authored, without a YAML comment or the surrounding quotes. YAML
- * only starts a comment after whitespace, so `2026-02-30 # a note` ends at the
- * hash while a value with no space before it does not.
- */
-function authoredValue(value: string): string {
-  const quoted = /^\s*(['"])(.*?)\1/.exec(value);
-  if (quoted !== null) return quoted[2] ?? '';
+/** 1-based line of a character offset in the file, counting from its start. */
+function lineOf(source: string, index: number): number {
+  let line = 1;
+  for (let position = 0; position < index; position += 1) {
+    if (source[position] === '\n') line += 1;
+  }
 
-  const trimmed = value.trim();
-  const comment = /\s#/.exec(trimmed);
-
-  return (comment === null ? trimmed : trimmed.slice(0, comment.index)).trim();
+  return line;
 }
 
 /**
- * Every date field in the file's frontmatter whose written value would be accepted
- * by the schema but mean something other than what was written: a day that does not
- * exist, or a timestamp with no zone (D4). Empty for a well-formed entry.
+ * Every root-mapping date value whose written form would be accepted by the schema but
+ * mean something other than what was written: a day that does not exist, or a timestamp
+ * with no zone (D4). Empty for a well-formed entry.
  */
 export function findDateProblems(source: string): DateProblemFinding[] {
-  const text = source.startsWith('\uFEFF') ? source.slice(1) : source;
-  const block = FRONTMATTER_BLOCK.exec(text);
-  if (block === null) return [];
+  const text = extractFrontmatter(source);
+  if (text === undefined) return [];
 
+  const document = parseDocument(text, { customTags: ['timestamp'], merge: true, schema: 'core' });
+
+  // Frontmatter that does not parse is a different error, and Astro's own message names
+  // the line and column better than this audit could: stay out of the way rather than
+  // reporting a date problem inside a document it only half understood.
+  if (document.errors.length > 0 || !isMap(document.contents)) return [];
+
+  // A merge key (`<<`) resolves into fields that are never root items, so the date
+  // inside one is invisible to this walk while `merge: true` hands it to the schema.
+  // Fail closed: the alternative is a green build publishing the day YAML rolled to.
+  const mergeKey = document.contents.items.find(
+    (item) => item.key instanceof Scalar && typeof item.key.value === 'symbol',
+  );
+  if (mergeKey !== undefined) {
+    throw new Error(
+      'Frontmatter uses a YAML merge key (`<<`): write the fields plainly. A date inside a merged map never appears as a root field, so the audit cannot check it and an impossible date there would publish as the day YAML rolls it to.',
+    );
+  }
+
+  // Where the frontmatter starts in the file, so ranges inside it map to real lines.
+  const frontmatterStart = Math.max(0, source.indexOf(text));
   const findings: DateProblemFinding[] = [];
-  const lines = (block[1] ?? '').split(/\r?\n/);
 
-  /**
-   * The indentation of the frontmatter's own mapping: the least-indented real line,
-   * ignoring blanks and comments. A line indented deeper than this is a nested
-   * value, never a field — see the `indent !== baseIndent` guard below.
-   */
-  const baseIndent = lines.reduce((minimum, line) => {
-    const trimmed = line.trim();
-    if (trimmed === '' || trimmed.startsWith('#')) return minimum;
+  for (const item of document.contents.items) {
+    const field = isScalar(item.key) ? String(item.key.value) : undefined;
+    const node = item.value;
+    if (field === undefined || !isScalar(node)) continue;
 
-    return Math.min(minimum, line.length - line.trimStart().length);
-  }, Number.POSITIVE_INFINITY);
+    // A `Date` value is the case this audit exists for: the written day and zone are
+    // gone from the value, but not from the source text the node's range points at. A
+    // string value is already text, so a quoted impossible date is reported here too —
+    // the schema fails that build anyway, and naming it the same way keeps the report
+    // independent of which spelling the author used.
+    const written =
+      node.value instanceof Date
+        ? text.slice(node.range?.[0] ?? 0, node.range?.[1] ?? 0)
+        : typeof node.value === 'string' && isDateField(field)
+          ? node.value
+          : undefined;
 
-  lines.forEach((line, index) => {
-    const indent = line.length - line.trimStart().length;
+    if (written === undefined || !isIsoShapedDate(written)) continue;
 
-    // D3 and F2 are the same rule seen twice: a field is a line at the block's base
-    // indentation, and nothing deeper is one. Content of `description: |` is text, so
-    // an author's note starting `publishedAt:` was not a field (D3), and a key inside
-    // `seo:` was not one either — reading it as one failed a valid entry (F2).
-    if (indent !== baseIndent) return;
-
-    const match = KEY_LINE.exec(line);
-    if (match === null) return;
-
-    const key = match[2] ?? match[3] ?? match[4] ?? '';
-    const value = authoredValue(match[5] ?? '');
-
-    // A value that is not ISO-shaped is the schema's problem, not this audit's: the
-    // schema rejects it in the build with a message naming the field. Two things it
-    // cannot catch are caught here, because YAML has already turned the unquoted
-    // form into a `Date` whose written day and zone are both gone.
-    if (!isDateField(key) || !isIsoShapedDate(value)) return;
-
-    const problem: DateProblem | undefined = !isRealCalendarDay(value)
+    const problem: DateProblem | undefined = !isRealCalendarDay(written)
       ? 'impossible-day'
-      : isZoneLessDateTime(value)
+      : isZoneLessDateTime(written)
         ? 'missing-zone'
         : undefined;
 
-    if (problem !== undefined) findings.push({ field: key, value, line: index + 2, problem });
-  });
+    if (problem !== undefined) {
+      const line = lineOf(source, frontmatterStart + (node.range?.[0] ?? 0));
+
+      findings.push({ field, value: written, line, problem });
+    }
+  }
 
   return findings;
 }

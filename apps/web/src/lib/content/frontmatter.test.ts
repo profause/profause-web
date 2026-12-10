@@ -100,6 +100,11 @@ describe('frontmatter date audit', () => {
   it('ignores a trailing YAML comment and indentation', () => {
     expect(findDateProblems(entry('publishedAt: 2026-02-30 # a note'))[0]?.value).toBe('2026-02-30');
     expect(findDateProblems(entry('  publishedAt: 2026-02-30'))).toHaveLength(1);
+    // Two shapes that are *not* holes, kept because a control is worth as much as a
+    // finding: a space before the colon is still the same key to the parser.
+    expect(findDateProblems(entry('publishedAt : 2026-02-30'))).toEqual([
+      { field: 'publishedAt', value: '2026-02-30', line: 2, problem: 'impossible-day' },
+    ]);
   });
 
   it('flags a timestamp with no zone designator, which the schema cannot see once it is a Date (D4)', () => {
@@ -262,6 +267,67 @@ describe('frontmatter date audit', () => {
 
     expect(findDateProblems(entry(frontmatter))).toEqual([
       { field: 'publishedAt', value: '2026-02-30', line: 4, problem: 'impossible-day' },
+    ]);
+  });
+
+  it('reads every way of writing the same field, because the parser does (FIND-1b)', () => {
+    // Six shapes built green with the day moved to 2 March while the audit read text
+    // with a line model: a flow mapping, a value on the next line, a `!!timestamp` tag,
+    // an anchor, a closing fence with a trailing space, and a root merge key. The tree
+    // decides what a field is now, so each is the same test with the same expectation.
+    const shapes: Record<string, (value: string) => string> = {
+      'flow mapping': (value) => `---\n{title: x, publishedAt: ${value}}\n---\n\nBody.\n`,
+      'next-line value': (value) => `---\ntitle: x\npublishedAt:\n  ${value}\n---\n\nBody.\n`,
+      'timestamp tag': (value) => `---\ntitle: x\npublishedAt: !!timestamp ${value}\n---\n\nBody.\n`,
+      anchor: (value) => `---\ntitle: x\npublishedAt: &d ${value}\n---\n\nBody.\n`,
+      'trailing space after the closing fence': (value) =>
+        `---\ntitle: x\npublishedAt: ${value}\n--- \n\nBody.\n`,
+    };
+
+    for (const [name, source] of Object.entries(shapes)) {
+      const findings = findDateProblems(source('2026-02-30'));
+
+      expect(findings, name).toEqual([
+        { field: 'publishedAt', value: '2026-02-30', line: expect.any(Number), problem: 'impossible-day' },
+      ]);
+      expect(findings[0]?.line, name).toBeGreaterThanOrEqual(2);
+      // The control for the same shape: a real day is accepted, so the finding above is
+      // the date and not the way it was written.
+      expect(findDateProblems(source('2026-11-18')), name).toEqual([]);
+    }
+  });
+
+  it('names the real line for a flow mapping and for a next-line value', () => {
+    // Ranges point into the frontmatter text, so a line has to be derived from where
+    // that text starts — otherwise the message names a line in a different document.
+    expect(
+      findDateProblems('---\n{title: x, publishedAt: 2026-02-30}\n---\n\nBody.\n')[0]?.line,
+    ).toBe(2);
+    expect(
+      findDateProblems('---\ntitle: x\npublishedAt:\n  2026-02-30\n---\n\nBody.\n')[0]?.line,
+    ).toBe(4);
+  });
+
+  it('fails closed on a root merge key instead of auditing nothing', () => {
+    // `<<: { publishedAt: 2026-02-30 }` with `merge: true` hands the schema a rolled
+    // Date and leaves the walk with one item whose value is a map — a silent pass, which
+    // is the one answer this audit must never give. No entry needs a merge key.
+    expect(() =>
+      findDateProblems(
+        '---\n<<: {title: probe, publishedAt: 2026-02-30}\ndraft: true\n---\n\nBody.\n',
+      ),
+    ).toThrow(/YAML merge key/);
+  });
+
+  it('audits an anchored date once, at the field that carries it, not at the alias', () => {
+    // The alias's written text is `*d`, not a timestamp; auditing it could only invent a
+    // line. The anchored field is a root item of its own and is audited there.
+    const findings = findDateProblems(
+      '---\ntitle: x\npublishedAt: &d 2026-02-30\nupdatedAt: *d\n---\n\nBody.\n',
+    );
+
+    expect(findings).toEqual([
+      { field: 'publishedAt', value: '2026-02-30', line: 3, problem: 'impossible-day' },
     ]);
   });
 

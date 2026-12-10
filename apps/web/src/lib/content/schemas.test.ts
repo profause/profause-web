@@ -548,6 +548,18 @@ describe('YAML timestamp dialect', () => {
     };
 
     expect(installRoot('@astrojs/internal-helpers/frontmatter')).toBe(installRoot('astro/package.json'));
+    // `frontmatter.ts` walks the tree with `yaml` directly, so that copy has to be the
+    // one Astro's helper uses, not a second install.
+    expect(installRoot('yaml')).toBe(installRoot('@astrojs/internal-helpers/frontmatter'));
+
+    const yamlPackage = JSON.parse(
+      readFileSync(join(dirname(dirname(require.resolve('yaml'))), 'package.json'), 'utf8'),
+    ) as { version: string };
+    const helpersPackage = JSON.parse(
+      readFileSync(join(dirname(dirname(require.resolve('@astrojs/internal-helpers/frontmatter'))), 'package.json'), 'utf8'),
+    ) as { dependencies: Record<string, string> };
+
+    expect(helpersPackage.dependencies.yaml).toContain(yamlPackage.version.split('.').slice(0, 2).join('.'));
 
     const astroPackage = require('astro/package.json') as { dependencies: Record<string, string> };
     const helperRoot = dirname(dirname(require.resolve('@astrojs/internal-helpers/frontmatter')));
