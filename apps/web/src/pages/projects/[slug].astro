@@ -12,11 +12,15 @@ import type { GetStaticPaths } from 'astro';
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import Prose from '../../components/Prose.astro';
 import { publishedProjects } from '../../lib/content';
+import { assertFlatEntryIds } from '../../lib/entry-routes';
 import { formatDate, toDateAttribute } from '../../lib/format';
 import { safeExternalUrl } from '../../lib/news';
 
 export const getStaticPaths = (async () => {
-  const projects = publishedProjects(await getCollection('projects'));
+  const entries = await getCollection('projects');
+  // A nested entry cannot become a `[slug]` route; see `src/lib/entry-routes.ts` (F24).
+  assertFlatEntryIds('projects', entries);
+  const projects = publishedProjects(entries);
   return projects.map((entry) => ({ params: { slug: entry.id }, props: { entry } }));
 }) satisfies GetStaticPaths;
 
