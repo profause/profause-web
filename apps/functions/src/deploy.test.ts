@@ -1,14 +1,27 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import {
+  assertNoInlinedExternals,
+  assertRequiresExternals,
+  MUST_STAY_EXTERNAL,
+} from '../scripts/bundle-gate.mjs';
 
 /**
- * Deploy contract for apps/functions (ADR-003).
+ * Deploy contract for apps/functions (ADR-003, 2026-12-10 amendment).
  *
  * Firebase Hosting/Cloud Build uploads `apps/functions` and runs a fresh
  * `npm install --omit=dev` in that directory, outside the workspace. A private
  * workspace package such as `@profause-web/shared` or a `file:`/`workspace:`
  * specifier cannot resolve there, so every runtime dependency must come from
  * the npm registry. Everything else is bundled by esbuild (scripts/build.mjs).
+ *
+ * The amendment allows exactly two runtime dependencies — `firebase-functions` and
+ * `firebase-admin` — and both must be externalised, because `firebase-admin` loads
+ * optional native modules that an inlined copy cannot resolve. The set is pinned here
+ * from both sides: an external that is not declared fails, and a declared dependency
+ * that is not external fails. The gates that inspect the artifact live in
+ * `scripts/bundle-gate.mjs` and are exercised below on synthetic input, so this file
+ * tests the checks themselves rather than restating them.
  */
 interface PackageManifest {
   dependencies?: Record<string, string>;
@@ -23,15 +36,8 @@ const manifest = JSON.parse(
   readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
 ) as PackageManifest;
 
-/** The only dependency the deployed bundle resolves at runtime. */
-const RUNTIME_DEPENDENCY = 'firebase-functions';
-
-/**
- * Packages the Functions runtime provides or that arrive as a dependency of
- * `firebase-functions`; they may be marked `external` in the esbuild config
- * without being listed in this manifest.
- */
-const RUNTIME_PROVIDED = ['firebase-admin'];
+/** The complete set of dependencies the deployed bundle resolves at runtime. */
+const RUNTIME_DEPENDENCIES = ['firebase-admin', 'firebase-functions'] as const;
 
 /**
  * A pinned registry version: `1.2.3`, `^1.2.3`, `~1.2.3`, and a prerelease or build
@@ -46,6 +52,13 @@ const RUNTIME_PROVIDED = ['firebase-admin'];
 const REGISTRY_RANGE = /^[\^~]?\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/;
 
 /**
+ * A version with no range operator at all. Runtime dependencies are pinned this way:
+ * the deploy install resolves them without a lockfile from this directory, so `^` and
+ * `~` would let the host pick a different SDK than the one tested here.
+ */
+const EXACT_VERSION = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/;
+
+/**
  * The failure text for a dependency that is not a pinned registry version. Shared
  * with the test that pins the policy, so widening `REGISTRY_RANGE` has to argue
  * with this wording instead of just turning a suite green.
@@ -57,6 +70,7 @@ function pinningMessage(field: string, name: string, range: string): string {
 const runtimeDeps = manifest.dependencies ?? {};
 const optionalDeps = manifest.optionalDependencies ?? {};
 const devDeps = manifest.devDependencies ?? {};
+const runtimeDependencyNames = Object.keys(runtimeDeps).sort();
 
 function esbuildExternals(): string[] {
   // Comments are stripped before the match — block comments first, so the `//` pass
@@ -84,9 +98,37 @@ function esbuildExternals(): string[] {
   return [...match[1].matchAll(/'([^']+)'|"([^"]+)"/g)].map((entry) => entry[1] ?? entry[2]);
 }
 
+/** Externals that no dependency declares: the deploy host would have to supply them anyway. */
+function undeclaredExternals(
+  externals: readonly string[],
+  declared: readonly string[],
+): readonly string[] {
+  const declaredSet = new Set(declared);
+
+  return externals.filter((name) => !declaredSet.has(name));
+}
+
+/** Declared runtime dependencies that the bundle would inline: the other direction. */
+function unexternalisedDependencies(
+  declared: readonly string[],
+  externals: readonly string[],
+): readonly string[] {
+  return declared.filter((name) => !externals.includes(name));
+}
+
 describe('Functions deploy contract', () => {
-  it('declares firebase-functions as its only runtime dependency', () => {
-    expect(Object.keys(runtimeDeps)).toEqual([RUNTIME_DEPENDENCY]);
+  it('declares exactly firebase-admin and firebase-functions at runtime', () => {
+    expect(runtimeDependencyNames).toEqual([...RUNTIME_DEPENDENCIES]);
+  });
+
+  it('pins every runtime dependency to an exact version', () => {
+    // Not a range: `npm install` in the uploaded directory has no lockfile here, so a
+    // caret would let the deploy host install an SDK this branch never ran against.
+    for (const [name, version] of Object.entries(runtimeDeps)) {
+      expect(version, `dependencies.${name} must be an exact version: ${version}`).toMatch(
+        EXACT_VERSION,
+      );
+    }
   });
 
   it('resolves every declared dependency from the npm registry', () => {
@@ -114,6 +156,7 @@ describe('Functions deploy contract', () => {
     const range = '>=1.2.3 <2';
 
     expect(range).not.toMatch(REGISTRY_RANGE);
+    expect(range).not.toMatch(EXACT_VERSION);
     expect(pinningMessage('devDependencies', 'vendor-thing', range)).toBe(
       'devDependencies.vendor-thing must be an exact version or a ^/~ range (the deploy installs outside the workspace): >=1.2.3 <2',
     );
@@ -123,12 +166,6 @@ describe('Functions deploy contract', () => {
     for (const name of Object.keys({ ...runtimeDeps, ...optionalDeps })) {
       expect(name).not.toMatch(/^@profause-web\//);
     }
-  });
-
-  it('declares firebase-functions as the only firebase-* runtime dependency', () => {
-    const firebaseDeps = Object.keys(runtimeDeps).filter((name) => name.startsWith('firebase-'));
-
-    expect(firebaseDeps).toEqual([RUNTIME_DEPENDENCY]);
   });
 
   it('names no workspace package in any dependency field', () => {
@@ -151,24 +188,84 @@ describe('Functions deploy contract', () => {
   it('keeps bundled-only registry packages in devDependencies', () => {
     // Bundled into lib/index.js by esbuild, so they must not be installed on deploy.
     expect(devDeps).toHaveProperty('zod');
+    expect(runtimeDeps).not.toHaveProperty('zod');
   });
 
-  it('externalises only packages available at runtime', () => {
-    const allowed = new Set([...Object.keys(runtimeDeps), ...RUNTIME_PROVIDED]);
-    const unexpected = esbuildExternals().filter((name) => !allowed.has(name));
-
-    expect(unexpected).toEqual([]);
+  it('externalises only declared runtime dependencies', () => {
+    expect(undeclaredExternals(esbuildExternals(), runtimeDependencyNames)).toEqual([]);
   });
 
-  it('externalises every package the runtime provides', () => {
-    // The other direction: a missing external is bundled instead of resolved, so the
-    // bundle silently absorbs a package the deploy host is meant to supply.
-    const externals = esbuildExternals();
-    const missing = [...Object.keys(runtimeDeps), ...RUNTIME_PROVIDED].filter(
-      (name) => !externals.includes(name),
+  it('reports an external that no dependency declares', () => {
+    // Negative control for the check above: without it, deleting the assertion would
+    // look identical to a config that is simply correct.
+    expect(
+      undeclaredExternals(
+        ['firebase-functions', 'firebase-admin', 'some-sdk'],
+        ['firebase-functions'],
+      ),
+    ).toEqual(['firebase-admin', 'some-sdk']);
+  });
+
+  it('externalises every declared runtime dependency', () => {
+    // A missing external is bundled instead of resolved, so the bundle silently absorbs
+    // a package the deploy host is meant to supply — and `firebase-admin` cannot survive
+    // that. Dropping `firebase-admin` from the externals array must fail here.
+    expect(unexternalisedDependencies(runtimeDependencyNames, esbuildExternals())).toEqual([]);
+  });
+
+  it('reports a declared dependency that is not externalised', () => {
+    // Negative control: this is the exact state a revert of the amendment's build half
+    // would produce, and it must be a failure rather than a pass.
+    expect(
+      unexternalisedDependencies(['firebase-admin', 'firebase-functions'], ['firebase-functions']),
+    ).toEqual(['firebase-admin']);
+  });
+
+  it('forbids bundling either runtime dependency', () => {
+    // The gate's own list, and the reason it exists: firebase-admin resolves optional
+    // native modules at load time, so an inlined copy throws from inside the SDK.
+    for (const name of RUNTIME_DEPENDENCIES) {
+      expect(MUST_STAY_EXTERNAL).toContain(name);
+    }
+    expect(() => assertNoInlinedExternals(['src/index.ts'])).not.toThrow();
+  });
+
+  it('fails the build when firebase-admin is inlined', () => {
+    // Negative control for the artifact gate: the real metafile shape of an inlined SDK.
+    expect(() =>
+      assertNoInlinedExternals([
+        'src/index.ts',
+        'node_modules/firebase-admin/lib/app/index.js',
+        'node_modules/firebase-functions/lib/index.js',
+      ]),
+    ).toThrow(/refusing to ship a bundle that inlines firebase-admin, firebase-functions/);
+  });
+
+  it('fails the build when esbuild reports no inputs', () => {
+    // Otherwise an empty metafile makes the inline check pass without looking at anything.
+    expect(() => assertNoInlinedExternals([])).toThrow(/no bundled inputs/);
+  });
+
+  it('fails the build when the bundle drops an external require', () => {
+    expect(() => assertRequiresExternals('require("firebase-functions/v2/https")')).toThrow(
+      /does not require firebase-admin/,
     );
+    expect(() =>
+      assertRequiresExternals(
+        'require("firebase-functions/v2/https"); require("firebase-admin/auth");',
+      ),
+    ).not.toThrow();
+  });
 
-    expect(missing).toEqual([]);
+  it('runs both artifact gates from scripts/build.mjs', () => {
+    // Source read, and the one claim this suite cannot make by importing: that the build
+    // actually calls the gates. `npm -w apps/functions run build` is the execution
+    // evidence; this keeps a refactor from removing the call and leaving the gates tested
+    // but unused.
+    const source = readFileSync(new URL('../scripts/build.mjs', import.meta.url), 'utf8');
+
+    expect(source).toMatch(/assertNoInlinedExternals\(/);
+    expect(source).toMatch(/assertRequiresExternals\(/);
   });
 
   it('points main at the esbuild bundle and pins the runtime Node version', () => {
