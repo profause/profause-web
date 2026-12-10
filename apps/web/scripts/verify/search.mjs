@@ -292,7 +292,12 @@ let firstHref = null;
 
   if (typeof firstHref === 'string') {
     await Promise.all([
-      page.waitForURL((url) => url.pathname === firstHref, { timeout: 10_000 }),
+      // Caught, not awaited on its own: a served URL that differs from the option's
+      // `href` — a trailing slash is enough — rejects here when the timeout expires, and
+      // before this guard the rejection threw out of the script: the checks after it never
+      // ran and the run exited 1 with no FAIL line at all (F32). The assertion below
+      // decides, and its detail line carries the URL the page actually landed on.
+      page.waitForURL((url) => url.pathname === firstHref, { timeout: 10_000 }).catch(() => {}),
       page.keyboard.press('Enter'),
     ]);
     check(
