@@ -1,0 +1,12 @@
+rules_version = '2';
+
+// Phase 1 placeholder: deny everything by default (P1-08).
+// Real rules — admin-only writes, content-type and size limits, public reads
+// only for objects referenced by published content — land with P4-05.
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

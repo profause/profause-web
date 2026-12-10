@@ -1,0 +1,13 @@
+node_modules/
+dist/
+lib/
+.astro/
+.cache/
+coverage/
+package-lock.json
+
+# Lead-owned documents: not reformatted by Phase 1 (docs/ARCHITECTURE.md, docs/BACKLOG.md,
+# AGENTS.md and PLAN.md are edited only by the lead).
+docs/
+PLAN.md
+AGENTS.md
