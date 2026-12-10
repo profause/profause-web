@@ -29,7 +29,7 @@ function plausible(minutes: number, { draft }: { draft: boolean }): boolean {
  *
  * One function, called by both rows below, because a rule that the table re-states is not
  * a control over the rule the shipped row uses: with two copies, reverting the shipped
- * row to text matching left the table green (measured, F60). `parseFrontmatter` is Astro's
+ * row to text matching left the table green (measured, F63). `parseFrontmatter` is Astro's
  * own splitter and parser (the `timestamp` tag, `merge`, core schema), so this is the tree
  * the collection loader sees, and `draft: False`, `draft: FALSE` and `draft: false  # …`
  * are all the boolean false here rather than one recognised spelling of it.
@@ -277,7 +277,7 @@ describe('reading time', () => {
     //
     // This row is the membership rule's own control, and it calls the same `draftOf` the
     // shipped-content row below calls — not a copy of it. Reverting `draftOf` to the text
-    // match reds this table with no file planted, which is the check F60 asked for.
+    // match reds this table with no file planted, which is the check F63 asked for.
     const cases: [line: string, published: boolean][] = [
       ['draft: false', true],
       ['draft: False', true],
