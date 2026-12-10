@@ -15,7 +15,15 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
   title="News review — admin"
   description="Administrator review queue for collected engineering news."
 >
-  <main class="mx-auto max-w-3xl px-6 py-16" data-admin-root>
+  <!--
+    F21: a `<div>`, not a second `<main>`. `BaseLayout` already renders the page's one
+    `<main id="main">`, so a nested `<main>` here made axe report
+    `landmark-main-is-top-level`, `landmark-no-duplicate-main` and `landmark-unique`
+    (3 nodes per scheme) — two main landmarks, one inside the other, neither named.
+    The classes are kept as they were so the dashboard keeps the box it had; the
+    element only stopped claiming a landmark role.
+  -->
+  <div class="mx-auto max-w-3xl px-6 py-16" data-admin-root>
     <h1 class="text-2xl font-semibold tracking-tight">News review</h1>
     <p
       id="admin-status"
@@ -70,7 +78,7 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
     </section>
 
     <p id="admin-error" role="alert" hidden class="mt-6 text-sm text-red-700 dark:text-red-400"></p>
-  </main>
+  </div>
 
   <script>
     import { signInWithGoogle, signOutAdmin, watchAdminSession } from '../../lib/admin/auth';
