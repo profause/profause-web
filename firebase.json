@@ -22,7 +22,7 @@
     "firestore": { "port": 8080 },
     "functions": { "port": 5001 },
     "storage": { "port": 9199 },
-    "hosting": { "port": 5000 },
+    "hosting": { "port": 5050 },
     "ui": { "enabled": true, "port": 4000 },
     "singleProjectMode": true
   }
