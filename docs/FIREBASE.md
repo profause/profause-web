@@ -112,11 +112,16 @@ readable at all.
 
 Two consequences worth stating rather than discovering later:
 
-- **A cover is associated with its item by path**, `news/covers/{newsId}/{fileName}` —
-  `NewsItem` has no cover field in the frozen contract (`docs/ARCHITECTURE.md` §5), so the
-  dashboard uploads the image and shows its URL instead of storing it on the document. Adding
-  `coverImage?: string` is a `packages/shared` change and therefore the lead's call, not this
-  lane's.
+- **A cover is associated with its item by the `coverImage` field, not by its path.**
+  `NewsItem.coverImage` (optional; added to the contract on `main` `15808fe`) holds the download
+  URL. The dashboard uploads to `news/covers/{newsId}/{fileName}` and then records an `edit`
+  review event carrying `coverImage`, so the association lives in Firestore and the object path
+  is only a naming convention. Path-derived association cannot work for the public site, which
+  is why the lead added the field: the renderer cannot list the bucket, and a download URL's
+  token is not something a page should reconstruct. The value is validated against the
+  contract's own narrowing (a site-relative `/…` path or an http(s) URL) before it is written,
+  because the rules cannot inspect a field's shape that closely. No rules change was needed —
+  `coverImage` is editorial and mutable, not one of the immutable identity fields.
 - **`image/*` includes `image/svg+xml`.** An administrator can upload an SVG cover. Storage
   serves it from `firebasestorage.googleapis.com`, not from the site's origin, and only an
   administrator can write one. Excluding SVG is a one-line rule change if the owner wants it.
@@ -145,8 +150,10 @@ to run without `--email`, without a project, and without credentials — it neve
 Firebase CLI login, because that account is the administrator it is meant to authorize. It
 preserves every other custom claim and reads the claim back before reporting success.
 
-Node runs the file directly (type stripping), so no build step is needed for the script; it is
-not part of the Functions bundle (`src/index.ts` does not import it).
+Node runs the file directly (type stripping), so no build step is needed for the script. The
+module *is* in the bundle, because the recovery callable imports `mergeAdminClaim` from it, and
+only that function is used there: the CLI entry point stays inert, since a CommonJS bundle turns
+`import.meta` into an empty object and `invokedDirectly` is therefore false.
 
 **2. The bootstrap allow-list, for recovery only** —
 `FUNCTIONS_ADMIN_EMAILS` (comma separated, Functions env, server side, unset by default) is
@@ -156,10 +163,23 @@ refuses everybody while the list is empty. With one administrator, a lost Google
 locked dashboard; this is the way back in: add the new address to the variable, redeploy, that
 account claims the role once.
 
-It is **not** deployed yet: exporting it from `src/index.ts` makes the bundle resolve
-`firebase-admin` at runtime, and ADR-003 pins `firebase-functions` as the only runtime
-dependency (`deploy.test.ts` pins the same rule). The code and its tests are in place; the
-one-line ADR amendment is the lead's decision and is open in the Phase 4 report.
+It **is exported now**: `src/index.ts` exports `bootstrapAdminClaim`, so the callable ships with
+the next deploy. Nothing was deployed from this host — the Cloud Functions API is disabled on
+`profause-web`, and a deploy is not this lane's to run. ADR-003's 2026-12-10 amendment is the
+record of the decision that made this possible: a second externalised runtime dependency,
+declared in `dependencies` with an exact version, listed in `scripts/build.mjs`'s `external`
+array, and pinned by `src/deploy.test.ts` from both sides (an external that is not declared
+fails, a declared dependency that is not external fails, and `scripts/bundle-gate.mjs` refuses to
+ship a bundle that inlines `firebase-admin` or `firebase-functions`).
+
+The handler, not only the decision function, is proven against the Functions emulator in
+`apps/functions/tests/functions/callable-emulator.test.ts`: an unauthenticated caller gets
+`UNAUTHENTICATED`, a caller who is not on the allow-list gets `PERMISSION_DENIED` and nothing is
+written to their account, and a listed caller gets `{ admin: true }` with `admin: true` in a
+*refreshed* token. That suite found a real defect before any deploy: since the v2 generation
+`firebase-functions` no longer initialises the Admin SDK, so the handler's `getAuth()` threw
+`app/no-app`. The fix is `src/auth/admin-app.ts`, and it is the reason the emulator run is worth
+more here than the unit tests.
 
 There is no client-writable `role`/`isAdmin` field anywhere in the model — no document holds
 authorization at all. The dashboard hides controls a non-admin cannot use, and
@@ -176,8 +196,23 @@ firebase emulators:exec --only firestore,storage 'npm -w apps/web run test:rules
 firebase emulators:exec --only firestore 'npm -w apps/web run test:rules'
 
 # The admin claim path against the Auth emulator (no credentials, no real project).
-firebase emulators:exec --only auth 'npm -w apps/functions run test:auth'
+firebase emulators:exec --only auth --project demo-profause-web 'npm -w apps/functions run test:auth'
+
+# The recovery callable through the Functions emulator: the handler, over HTTP, with minted
+# tokens. FUNCTIONS_ADMIN_EMAILS is the runtime's allow-list; the test reads the same variable
+# to know which caller is supposed to be refused.
+FUNCTIONS_ADMIN_EMAILS=recovery@example.test \
+  firebase emulators:exec --only auth,functions --project demo-profause-web \
+  'npm -w apps/functions run test:functions'
 ```
+
+The Functions emulator has a version floor: `firebase-tools` 14.12.0 (the global CLI on this
+host on 2026-12-10) cannot serve a `firebase-functions` v7 codebase — it fails with
+`functions.config() has been removed in firebase-functions v7` and then
+`Failed to load function` on the first request. The recorded run used
+`npx firebase-tools@15.39.0`, and the Firestore, Storage and Auth emulators work on either
+version. Pinning `firebase-tools` in the repository is a decision for the lead, not something
+this lane added.
 
 The tests use a `demo-` project id, so nothing in them can address the real project. They are
 deliberately outside `npm test`: `npm run verify` must stay runnable without an emulator, and
