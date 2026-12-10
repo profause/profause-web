@@ -47,6 +47,14 @@ check(
     : `${index.documents.length} documents`,
 );
 
+// A missing index is not something to measure around: every check below would fail on a
+// wait timeout instead of naming the cause, and a timeout in a harness reads as a flaky
+// page. Stop here with the reason, before a browser is even launched.
+if (index === null) {
+  console.log(`\nstopping: the combobox cannot be measured without ${INDEX_PATH}`);
+  process.exit(1);
+}
+
 const browser = await chromium.launch();
 const context = await browser.newContext({ colorScheme: 'light' });
 const page = await context.newPage();
