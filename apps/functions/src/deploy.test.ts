@@ -59,8 +59,13 @@ const optionalDeps = manifest.optionalDependencies ?? {};
 const devDeps = manifest.devDependencies ?? {};
 
 function esbuildExternals(): string[] {
-  const source = readFileSync(new URL('../scripts/build.mjs', import.meta.url), 'utf8');
-  const match = /external:\s*\[([^\]]*)\]/.exec(source);
+  const source = readFileSync(new URL('../scripts/build.mjs', import.meta.url), 'utf8').replace(
+    /^\s*\/\/.*$/gm,
+    '',
+  );
+  // Anchored to a property line: a commented-out copy of the array must not stand in
+  // for the config esbuild actually reads.
+  const match = /^\s*external:\s*\[([^\]]*)\]/m.exec(source);
   // Returning `[]` here made the check below pass vacuously: a refactor that hoists
   // the array into a `const` (so the literal is no longer inline) disabled it silently.
   expect(
