@@ -3,6 +3,9 @@ import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+// Astro's own splitter, the one the build uses, so the shipped-content row below reads
+// the frontmatter and the body the way the collection does rather than with a regex.
+import { parseFrontmatter } from '@astrojs/internal-helpers/frontmatter';
 import {
   CODE_WORDS_PER_MINUTE,
   WORDS_PER_MINUTE,
@@ -11,6 +14,15 @@ import {
   readingTimeMinutes,
   splitFencedCode,
 } from './reading-time';
+
+/**
+ * The plausibility rule for a shipped article's estimate: a ceiling for every entry, and a
+ * floor only for a published one. The floor is the half that catches a counting bug; the
+ * draft exemption is the half that lets an author save a first paragraph.
+ */
+function plausible(minutes: number, { draft }: { draft: boolean }): boolean {
+  return minutes <= 8 && (draft || minutes >= 2);
+}
 
 function words(count: number): string {
   return Array.from({ length: count }, (_, index) => `word${index}`).join(' ');
@@ -222,20 +234,34 @@ describe('reading time', () => {
     expect(CODE_WORDS_PER_MINUTE).toBe(700);
   });
 
+  it('holds a published article to a plausible range, and a draft only to the ceiling', () => {
+    // The floor catches a word or code count that is wrong — an article that reads as
+    // 1 minute or 40. It cannot hold for a **draft**: a paragraph saved from the browser
+    // editor is legitimately 1 minute, and P3-04 made that the ordinary way an entry
+    // starts (the first run of this row failed on exactly such a draft). The ceiling
+    // stays for every file: a runaway count is a bug in a draft too.
+    expect(plausible(1, { draft: true })).toBe(true);
+    expect(plausible(1, { draft: false })).toBe(false);
+    expect(plausible(9, { draft: true })).toBe(false);
+    expect(plausible(2, { draft: false })).toBe(true);
+  });
+
   it('gives every shipped article a plausible estimate', () => {
-    // The real entries, not a fixture: an estimate that comes out at 1 minute or 40
-    // for a normal article means the word or code counting is wrong.
+    // The real entries, not a fixture: an estimate that comes out at 40 minutes for a
+    // normal article means the word or code counting is wrong.
     const files = readdirSync(contentRoot).filter((file) => file.endsWith('.mdx'));
 
     expect(files.length).toBeGreaterThanOrEqual(3);
 
     for (const file of files) {
       const source = readFileSync(join(contentRoot, file), 'utf8');
-      const body = source.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '');
-      const { minutes } = readingTime({ body });
+      const { content, frontmatter } = parseFrontmatter(source);
+      const { minutes } = readingTime({ body: content });
+      // `draft: false` is the only spelling that publishes: the schema defaults the flag
+      // to true, so an entry without the key is a draft.
+      const draft = frontmatter.draft !== false;
 
-      expect(minutes, `${file} → ${minutes} min`).toBeGreaterThanOrEqual(2);
-      expect(minutes, `${file} → ${minutes} min`).toBeLessThanOrEqual(8);
+      expect(plausible(minutes, { draft }), `${file} → ${minutes} min (draft: ${draft})`).toBe(true);
     }
   });
 });
