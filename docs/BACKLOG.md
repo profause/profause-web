@@ -11,13 +11,13 @@ Every task below is independently verifiable. A task is **Done** only when its a
 | L1 | Foundation: Astro/TS/Tailwind/monorepo/shared package | SWE | profause-squad |
 | L2 | Frontend: pages, layouts, components, themes, SEO | Frontend (created 2026-12-10) | profause-squad |
 | L3 | Content: MDX, content collections, Keystatic | Content (created 2026-12-10) | profause-squad |
-| L4 | Firebase: Auth, Firestore, Storage, rules, admin dashboard | lane agent, created at Phase 4 unblock | profause-squad |
+| L4 | Firebase: Auth, Firestore, Storage, rules, admin dashboard | Firebase (created 2026-12-10) | profause-squad |
 | L5 | News: RSS ingestion, dedupe, classification, editorial actions | lane agent, created at Phase 5 unblock (needs L4 contracts) | profause-squad |
 | L6 | CI/CD, deploy, release validation | SWE + Code-reviewer, supervised by Me | profause-squad |
 
 Review is never done by the author of the change. Code-reviewer reviews lane work; for Code-reviewer's own output, Me reviews.
 
-Staffing, decided by the owner 2026-12-10: each unblocked lane gets a dedicated agent rather than sharing SWE. Frontend owns L2, Content owns L3, SWE keeps L1 and L6; L4 and L5 agents are created when their phase unblocks (L5 needs L4's contracts).
+Staffing, decided by the owner 2026-12-10: each unblocked lane gets a dedicated agent rather than sharing SWE. Frontend owns L2, Content owns L3, Firebase owns L4, SWE keeps L1 and L6; the L5 agent is created when Phase 5 unblocks (it needs L4's contracts).
 
 ## 2. Phase 0 — done by the lead (this session)
 
@@ -105,7 +105,7 @@ Depends on: P1 gate. Coordinates with L2 through lead: L3 owns `src/content.conf
 
 Depends on: P1 gate + P1-06 contracts. Owns `firestore.rules`, `firestore.indexes.json`, `storage.rules`, `apps/functions/src/{auth,storage}`, `apps/web/src/pages/admin/**`, `apps/web/src/lib/admin/**`.
 
-- **P4-01** Auth: sign-in (email/password or Google — owner decides), sign-out, session persistence, admin-claim check, `/admin` guarded route. *AC:* non-admin authenticated user sees "not authorized" and gets no data; admin sees the dashboard; rules tests prove denial.
+- **P4-01** Auth: sign-in **with Google** (owner decision, 2026-12-10) and no email/password path, sign-out, session persistence, admin-claim check, `/admin` guarded route. *AC:* non-admin authenticated user sees "not authorized" and gets no data; admin sees the dashboard; rules tests prove denial.
 - **P4-02** Firestore data model + indexes for `news`, `sources`, `reviewEvents`, matching §5 and the invariants. *AC:* indexes file validates; every query used in the dashboard has its index committed.
 - **P4-03** Repository layer for news/editorial reads and writes over the client SDK, all errors surfaced to UI state.
 - **P4-04** Security rules with emulator tests: public reads limited to published; writes admin-only; `reviewEvents` append-only; no client write to `status: published` without the admin claim. *AC:* `firebase emulators:exec --only firestore 'npm -w apps/web test:rules'` green with ≥12 assertions incl. negative cases.
@@ -141,7 +141,7 @@ Depends on: P4-02/04 contracts accepted and ADR approval of the news schema. Own
 
 1. **Firebase project** — **answered 2026-12-10**: existing project `profause-web` (project number `529026543852`), already carrying one web app (`1:529026543852:web:6064622efd0a3430f935c9`, display name `web`). The Firebase CLI on this machine is authenticated as `profause@gmail.com`, which sees the project. **Still open:** billing — the Blaze plan and the account that owns it were not confirmed, and Functions deploy (P6-03) and its service account need it.
 2. **GitHub repository**: where should `profause-web` live (owner/name, public or private)? Needed for Keystatic GitHub mode, CI and the deploy dispatch.
-3. **Sign-in method** for the admin: Google account or email/password? Which email(s) are administrators?
+3. **Sign-in method** — **answered 2026-12-10**: Google, through the Firebase Auth Google provider; no email/password. **Still open:** which Google email(s) are administrators — needed to bootstrap the `admin` claim (ADR-004) and to name the one account that must never be able to be locked out. Also a console step for the owner: enable the Google provider on `profause-web` and add `profause.online` to the authorized domains; this host's CLI cannot manage identity providers.
 4. **Keystatic in production**: local-only editing plus git (ADR-001 default), SSR-hosted Keystatic, or Keystatic Cloud? Local-only needs no extra infrastructure but means editing MDX on this machine, not in the deployed browser.
 5. **News freshness tolerance**: nightly rebuild (static, SEO-friendly, up to ~24 h delay) or client-side fetch (instant, weaker SEO)? ADR-002 default is nightly + publish dispatch.
 6. **Domain for `site`** — **answered 2026-12-10**: apex `profause.online`. `site: 'https://profause.online'` (no `www`), so canonicals, `og:url` and the sitemap use the apex with `https`, and hosting redirects the `www` and `.html` forms to it. P2-08 is unblocked.
@@ -170,6 +170,6 @@ Remaining work:
 | P1-01…P1-09 | SWE | done — merged `4e644f5` (2026-12-10) |
 | P2-01…P2-09 | L2 (Frontend) | dispatched 2026-12-10 — branch `feat/phase2-public-site` |
 | P3-01…P3-07 | L3 (Content) | dispatched 2026-12-10 — branch `feat/phase3-content` |
-| P4-01…P4-07 | L4 | ready on code, still needs decision 3 (sign-in) and the Blaze confirmation from decision 1 |
+| P4-01…P4-07 | L4 (Firebase) | dispatched 2026-12-10 — branch `feat/phase4-firebase`; the admin email(s) and the Google-provider console step are still open |
 | P5-01…P5-08 | L5 | blocked on P4 contracts |
 | P6-01…P6-08 | L6 | blocked on P1 gate + decisions 1,2 |

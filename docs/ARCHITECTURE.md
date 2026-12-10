@@ -183,6 +183,8 @@ npm workspaces (`apps/*`, `packages/*`) with one lockfile at the root. `packages
 **Status:** accepted.
 One Firebase Auth project; administrators hold the custom claim `admin: true`, set by a documented script/console step (never by a client). Security rules and Functions check the claim. Optional allow-list of admin emails in Functions env is for bootstrapping only.
 
+**Sign-in method (owner decision, 2026-12-10): Google.** The admin signs in with a Google account through the Firebase Auth Google provider; there is no email/password path, so there is no password reset, no password policy and no credential-stuffing surface to own. The provider must be enabled on project `profause-web` and `profause.online` added to the authorized domains — a console step, since the CLI on this host cannot manage identity providers. Being able to sign in with Google grants nothing: authorization is still the `admin` claim, and P4-01 must show a signed-in non-admin getting "not authorized" and no data.
+
 ### ADR-005 — URL convention: clean URLs, no trailing slash
 **Status:** accepted (2026-12-10), amended (2026-12-10, after audit) — emit `route/index.html`, not `route.html`.
 Hosting serves `cleanUrls: true` with `trailingSlash: false`, so the public URL of a route is `/about`, never `/about/`. Astro is configured to match: `trailingSlash: 'never'` with `build: { format: 'directory' }`, which emits `about/index.html`. Measured on a probe tree in the hosting emulator: `/`, `/probe`, `/probe/nested` → 200 first hop; `/probe/index.html`, `/probe/`, `/probe/nested/` → 301 to the clean URL; each 301 resolves to 200 in one hop (no loop).
