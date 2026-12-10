@@ -2,8 +2,11 @@
 User-agent: *
 Allow: /
 
-# The 404 route and the admin dashboard are not content.
-Disallow: /admin
+# The 404 route is not content, and a URL that always answers 404 has no indexing
+# path, so the line neither helps nor hurts (F21). The admin dashboard is *not*
+# disallowed here: a disallowed path is never fetched, so its own
+# `noindex, nofollow` would never be read. The dashboard carries that meta and the
+# build gate asserts the two never disagree.
 Disallow: /404
 
 Sitemap: https://profause.online/sitemap-index.xml
