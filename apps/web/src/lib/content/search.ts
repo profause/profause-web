@@ -162,8 +162,12 @@ export function buildSearchIndex({ posts, projects }: SearchSources): SearchInde
  * so repeating a word in the query amplified a document's own score and could reorder
  * results. A reader who types the same word twice has not asked a different question
  * (F27).
+ *
+ * Exported so the search UI tokens a query with this rule rather than a copy of it: a
+ * second split would drift without any test noticing, because each side's rows pin its
+ * own copy and neither pins the other (`c++` was the drift that stayed green, F45).
  */
-function tokens(query: string): string[] {
+export function tokens(query: string): string[] {
   return [...new Set(fold(query).split(/[^\p{L}\p{N}+#]+/u).filter((token) => token.length > 0))];
 }
 

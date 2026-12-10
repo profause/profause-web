@@ -233,6 +233,49 @@ export const coverImageSchema = z.union([siteRelativePathSchema, httpUrlSchema])
 export const taxonomyTermSchema = z.string().trim().min(1);
 
 /**
+ * The tolerated `slug` key (docs/ARCHITECTURE.md §5).
+ *
+ * It exists for one reason, and it is measured rather than assumed: Keystatic's editor
+ * writes the key on every save (`slug: ''` on a draft entry, checked in a browser), and
+ * while both schemas were plain `strictObject`s, every entry the editor wrote was
+ * unbuildable. Dropping the editor was the alternative; tolerating a key the build then
+ * checks was the smaller one.
+ *
+ * The key is not inert, which is why it is checked rather than ignored: Astro's `glob`
+ * loader derives an entry's id from a **truthy** frontmatter `slug` before it falls back
+ * to the file path (`node_modules/astro/dist/content/loaders/glob.js:20`, measured — a
+ * `slug: 42` entry is reported as `blog → 42 … does not match collection schema`). So an
+ * empty value is the editor's harmless artifact, `slug: <id>` restates the id, and any
+ * other value would silently become the URL — the second source of truth §5 forbids.
+ *
+ * The key is parsed and then **removed** from the parsed entry, because the entry id —
+ * the file path without its extension — is the only slug this site has. `withoutSlug`
+ * below does the removal rather than a field-level `.transform(() => undefined)`, which
+ * would leave the key on the object with an `undefined` value; here `'slug' in data` is
+ * false for every spelling, so no consumer can read a second source of truth even by
+ * accident.
+ *
+ * The schema cannot compare the value with the id — a collection schema never sees the
+ * id — so it accepts any string, and `auditedMarkdownLoader` fails the build when an
+ * entry's stored id is not its file name, naming the file (`slugMismatchProblems` in
+ * `loader.ts`, which reads that from the store after the load rather than from the text).
+ * A non-string value fails here instead: `slug: 42` is a schema error, not a tolerated
+ * spelling.
+ */
+const toleratedSlugSchema = z.string().optional();
+
+/**
+ * Drops the tolerated `slug` key from a parsed entry. Written as a spread and `delete`
+ * rather than a destructuring rest because it is the same expression every reader of
+ * the parsed object then sees: the key is gone, not present-and-undefined.
+ */
+function withoutSlug<T extends { slug?: string | undefined }>(value: T): Omit<T, 'slug'> {
+  const rest = { ...value };
+  delete rest.slug;
+  return rest;
+}
+
+/**
  * Blog frontmatter — docs/ARCHITECTURE.md §5:
  *
  * ```yaml
@@ -257,28 +300,39 @@ export const taxonomyTermSchema = z.string().trim().min(1);
  * The default is the safe direction — the failure mode of the opposite default is
  * shipping an unfinished post.
  */
-export const blogFrontmatterSchema = z
-  .strictObject({
-    title: z.string().trim().min(1),
-    description: z.string().trim().min(1).max(200),
-    publishedAt: contentDateSchema,
-    updatedAt: contentDateSchema.optional(),
-    author: z.string().trim().min(1),
-    tags: z.array(taxonomyTermSchema),
-    category: taxonomyTermSchema,
-    draft: z.boolean().default(true),
-    coverImage: coverImageSchema.optional(),
+/**
+ * The blog frontmatter **shape**, before the date refinement and the `slug` removal.
+ *
+ * Exported for one consumer: `src/keystatic.config.test.ts`, which fails when the editor's
+ * form and this shape disagree, because a field the form lacks is dropped from the
+ * frontmatter on a save (silent data loss) and a field the shape lacks fails the build on
+ * the next save. A refined or transformed schema has no `.shape`, so the object is named
+ * here rather than reached through the exported schema.
+ */
+export const blogFrontmatterObject = z.strictObject({
+  // The tolerated editor key: parsed, checked against the entry id by the loader, and
+  // removed before any consumer sees it (`toleratedSlugSchema` above).
+  slug: toleratedSlugSchema,
+  title: z.string().trim().min(1),
+  description: z.string().trim().min(1).max(200),
+  publishedAt: contentDateSchema,
+  updatedAt: contentDateSchema.optional(),
+  author: z.string().trim().min(1),
+  tags: z.array(taxonomyTermSchema),
+  category: taxonomyTermSchema,
+  draft: z.boolean().default(true),
+  coverImage: coverImageSchema.optional(),
+});
+
+export const blogFrontmatterSchema = blogFrontmatterObject
+  .refine((value) => value.updatedAt === undefined || value.updatedAt >= value.publishedAt, {
+    // A revision date before the publication date is a copy-paste error, not an
+    // editorial statement, and it renders as a negative "updated 3 months before
+    // it was published" line in the article header.
+    message: 'updatedAt must not precede publishedAt',
+    path: ['updatedAt'],
   })
-  .refine(
-    (value) => value.updatedAt === undefined || value.updatedAt >= value.publishedAt,
-    {
-      // A revision date before the publication date is a copy-paste error, not an
-      // editorial statement, and it renders as a negative "updated 3 months before
-      // it was published" line in the article header.
-      message: 'updatedAt must not precede publishedAt',
-      path: ['updatedAt'],
-    },
-  );
+  .transform(withoutSlug);
 
 /**
  * Project frontmatter — docs/ARCHITECTURE.md §5:
@@ -288,26 +342,32 @@ export const blogFrontmatterSchema = z
  * ```
  *
  * `featured` defaults to false (a project is not promoted by omission); `draft`
- * defaults to true, as for blog entries.
+ * defaults to true, as for blog entries. The object is named separately from the exported
+ * schema for the same reason as `blogFrontmatterObject`: the editor-form parity test needs
+ * a `.shape`.
  */
-export const projectFrontmatterSchema = z
-  .strictObject({
-    title: z.string().trim().min(1),
-    summary: z.string().trim().min(1),
-    // D6: a project with no stack is not an entry. `tags` stays allowed empty —
-    // an article is not obliged to carry any — and `docs/CONTENT.md` says so.
-    stack: z.array(taxonomyTermSchema).min(1),
-    repoUrl: httpUrlSchema.optional(),
-    liveUrl: httpUrlSchema.optional(),
-    startDate: contentDateSchema,
-    endDate: contentDateSchema.optional(),
-    featured: z.boolean().default(false),
-    draft: z.boolean().default(true),
-  })
+export const projectFrontmatterObject = z.strictObject({
+  // The tolerated editor key, exactly as in the blog schema above.
+  slug: toleratedSlugSchema,
+  title: z.string().trim().min(1),
+  summary: z.string().trim().min(1),
+  // D6: a project with no stack is not an entry. `tags` stays allowed empty —
+  // an article is not obliged to carry any — and `docs/CONTENT.md` says so.
+  stack: z.array(taxonomyTermSchema).min(1),
+  repoUrl: httpUrlSchema.optional(),
+  liveUrl: httpUrlSchema.optional(),
+  startDate: contentDateSchema,
+  endDate: contentDateSchema.optional(),
+  featured: z.boolean().default(false),
+  draft: z.boolean().default(true),
+});
+
+export const projectFrontmatterSchema = projectFrontmatterObject
   .refine((value) => value.endDate === undefined || value.endDate >= value.startDate, {
     message: 'endDate must not precede startDate',
     path: ['endDate'],
-  });
+  })
+  .transform(withoutSlug);
 
 export type BlogFrontmatter = z.infer<typeof blogFrontmatterSchema>;
 export type ProjectFrontmatter = z.infer<typeof projectFrontmatterSchema>;

@@ -14,24 +14,42 @@
  * 2. **No `/keystatic` in the built sitemap.** A sitemap entry is an invitation to index
  *    a page that must not be indexable, and it is a separate fact from the route: the
  *    filter in `astro.config.mjs` is what keeps it out, so both halves are asserted.
- * 3. **No emitted file under `dist/` mentions `keystatic`.** The route and the sitemap
- *    would both be clean if a React bundle were emitted without being routed — a
- *    client-side asset is enough to ship the editor's code to every visitor. This reads
- *    every emitted file, so a stray chunk or a sourcemap carrying the string fails here.
+ * 3. **No emitted *code* mentions `keystatic`.** The route and the sitemap would both be
+ *    clean if a React bundle were emitted without being routed — a client-side asset is
+ *    enough to ship the editor's code to every visitor. Scoped to code on purpose
+ *    (`_astro/**`, `*.js`, `*.mjs`, `*.css`, `*.map`, matched case-insensitively): an
+ *    article that discusses the editor is prose a reader is meant to see, it lands in the
+ *    HTML and in `search-index.json`, and a gate that reds on it punishes content (F35).
+ *    The route and the sitemap are assertions 1 and 2's job, so nothing is lost by
+ *    narrowing this one.
  *
- * Measured control: removing `command === 'dev'` from `astro.config.mjs` fails 1 and 3
- * (route + emitted assets), and adding the route back to the sitemap filter fails 2.
- * The three are separate for that reason — one breakage, one named assertion.
+ * **Measured behaviour, and why the assertions are proven by injection rather than by
+ * removing the guard:** replacing `command === 'dev'` with `true` in `astro.config.mjs`
+ * does not emit a leaky build — `astro build` exits 1 with `[NoAdapterInstalled] Cannot
+ * use server-rendered pages without an adapter`, because `keystatic()` injects SSR API
+ * routes into a static build, and no `dist/` is written at all. So the build is the
+ * guard's first line and these three assertions are the second, for the day a
+ * static-capable Keystatic makes the leak buildable. They are proven by injecting what
+ * they look for: an emitted `dist/keystatic/` fails 1, a `<loc>` appended to the sitemap
+ * fails 2, and a chunk or sitemap carrying the string fails 3 (measured: 5 failed, exit
+ * 1; restored: 5 passed, exit 0). The three are separate for that reason — one
+ * breakage, one named assertion.
  */
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
-/** Every file under `dir`, recursively. Symlinks are not followed. */
+/**
+ * Every file under `dir`, recursively. Symlinks are neither followed nor read, which is
+ * why this uses `lstatSync`: `statSync` resolves the link, so a link to a directory was
+ * walked as one and a self-referential link recursed until the stack ran out (F37).
+ */
 function walk(dir) {
   const found = [];
   for (const entry of readdirSync(dir)) {
     const path = join(dir, entry);
-    if (statSync(path).isDirectory()) {
+    const stats = lstatSync(path);
+    if (stats.isSymbolicLink()) continue;
+    if (stats.isDirectory()) {
       found.push(...walk(path));
     } else {
       found.push(path);
@@ -85,24 +103,28 @@ export function keystaticChecks(distDir) {
       : `${sitemapFiles.length} sitemap file(s), no /keystatic entry`,
   );
 
-  // 3. Any emitted file carrying the string. This is the assertion that catches a React
+  // 3. Emitted *code* carrying the string. This is the assertion that catches a React
   // bundle emitted without a route, which is the shape a mis-registered renderer takes.
+  // Scoped to code, and case-insensitive: a bundle names the package in lower case, so a
+  // match is a signal either way, while an article's prose about the editor is content —
+  // it used to fail this check through `search-index.json` (F35).
   const offenders = [];
   if (existsSync(distDir)) {
     for (const file of walk(distDir)) {
-      // Text-ish outputs only: a binary asset cannot carry the string in a form a
-      // browser executes, and reading a 10 MB font for it would slow the gate for
-      // nothing. Everything Astro emits with code in it is one of these.
-      if (!/\.(html|js|mjs|css|json|map|xml|txt)$/.test(file)) continue;
-      if (readFileSync(file, 'utf8').includes('keystatic')) offenders.push(relative(distDir, file));
+      const relativePath = relative(distDir, file).split('\\').join('/');
+      const isCode = relativePath.startsWith('_astro/') || /\.(js|mjs|css|map)$/.test(relativePath);
+      // Code only: a binary asset cannot carry the string in a form a browser executes,
+      // and reading a 10 MB font for it would slow the gate for nothing.
+      if (!isCode) continue;
+      if (/keystatic/i.test(readFileSync(file, 'utf8'))) offenders.push(relativePath);
     }
   }
   check(
-    'no emitted file under dist/ mentions keystatic',
+    'no emitted code mentions keystatic',
     offenders.length === 0,
     offenders.length > 0
       ? `found in ${offenders.join(', ')}`
-      : 'no emitted file contains the string',
+      : 'no emitted chunk, script, stylesheet or sourcemap contains the string',
   );
 
   return failures;

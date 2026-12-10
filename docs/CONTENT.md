@@ -202,23 +202,31 @@ from a page. Nothing in this repository publishes on its own.
 (`apps/web/keystatic.config.ts`, `storage: { kind: 'local' }`). It is registered **only** when the
 Astro CLI command is `dev`, so a production build never registers it and the public site never ships
 it: `apps/web/scripts/verify/keystatic.mjs` fails the build if `dist/` contains a `/keystatic` route,
-lists one in the sitemap, or emits any file mentioning `keystatic`.
+lists one in the sitemap, or emits code that mentions `keystatic`.
 
 Either way — the editor, or an editing session in the MDX file itself — the loop is the same: change
-the file, `npm run verify` from the repo root, commit the file, open a PR. A push deploys nothing; the
-build is the gate and the merge is the publication event.
+the file, `npm run format` if the editor wrote it, `npm run verify` from the repo root, commit the
+file, open a PR. A push deploys nothing; the build is the gate and the merge is the publication event.
 
-Measured in a browser against this tree: the editor lists the 3 articles and 2 projects, and an
-article opens with its frontmatter fields and its body, the body being the MDX file's content rather
-than a frontmatter key. The slug is the file name, so renaming the file is still how a URL changes.
+Measured in a browser against this tree by doing it: the editor lists the 3 articles and 2 projects,
+an article opens with its frontmatter fields and its body, the body being the MDX file's content
+rather than a frontmatter key. Creating an entry writes `apps/web/src/content/blog/<slug>.mdx` and
+editing one rewrites that file. The slug is the file name, so renaming the file is still how a URL
+changes.
 
-**One limit, measured rather than implied, and it is why this editor is not yet safe to save from.**
-Saving an entry writes a `slug:` key into the frontmatter (measured: a draft entry saved from the
-browser came back with `slug: ''` at the top of its frontmatter). The frontmatter contracts are
-`z.strictObject`, so an unknown key fails the build — an entry saved from the editor is a failed
-build until that field is either allowed in `src/lib/content/schemas.ts` or the editor stops writing
-it. That is a change to the §5 contract and is with the lead, not a decision for the content lane.
-Read with the editor, do not save with it, until it is settled.
+**What a save writes, and the one step it adds.** Measured from a draft created in the editor:
+Keystatic writes `slug: ''` as the first frontmatter key and puts the body directly after the
+closing `---`, with no blank line between them. `astro build` accepts that file exactly as written —
+allowing it is what the tolerated `slug` key is for (§5) — but `npm run format` is not a no-op on it:
+prettier adds the blank line after the fence, so `verify` stops at `format:check` until it runs. The
+loop after an editor save is the same as after a hand edit: save, `npm run format`, `npm run verify`,
+commit.
+
+**Do not write `slug:` by hand.** In frontmatter the key is tolerated only when it is empty or
+exactly the entry's id — the file name without its extension. Any other value fails the build naming
+the file rather than silently moving the URL, because Astro's loader derives an entry's id from a
+truthy frontmatter `slug` before it falls back to the path: the key would otherwise be a second
+source of truth for the address. Renaming the file is how a URL changes.
 
 ## Checklist before a PR
 

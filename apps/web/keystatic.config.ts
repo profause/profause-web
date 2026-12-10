@@ -28,14 +28,20 @@ import { collection, config, fields } from '@keystatic/core';
  *   'content'` maps the `content` field to the text after the `---` block, which is
  *   where the articles' prose lives.
  *
- * **Measured limit, and the reason this editor is read-only for now:** saving writes the
- * slug field into the frontmatter as `slug: ''` (measured in a browser: a draft entry
- * saved from the editor came back with that key at the top of its frontmatter), and
- * `schemas.ts` uses `z.strictObject`, so the build then fails on an unexpected key. The
- * editor can open and display every entry in the tree today; it must not be used to
- * save until the lead decides whether `slug` becomes part of the §5 frontmatter
- * contract or the field is dropped from this config. `docs/CONTENT.md` says the same
- * thing where an author will read it.
+ * **What a save writes, measured in a browser:** `slug: ''` as the first frontmatter key
+ * (the slug field has to exist — Keystatic 0.6 requires a `slugField` in every
+ * collection — and the entry's id comes from the file name), and the body immediately
+ * after the closing `---` with no blank line. Both are accepted by the build: the
+ * tolerated `slug` key is §5's, and the loader refuses any value that is present and not
+ * the file name. The missing blank line is the one thing a save does not do for you —
+ * `npm run format` adds it, and `verify` stops at `format:check` without it. The loop
+ * after a save is therefore: save, `npm run format`, `npm run verify`, commit.
+ * `docs/CONTENT.md` says the same thing where an author will read it.
+ *
+ * The field list below is a copy of both zod schemas, which is why
+ * `src/keystatic.config.test.ts` compares the two key for key and this file is in the
+ * `tsconfig.json` `include`: a field the form lacks is dropped from the frontmatter on a
+ * save, and nothing else would notice.
  */
 export default config({
   storage: { kind: 'local' },

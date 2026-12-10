@@ -533,6 +533,53 @@ describe('project frontmatter', () => {
 });
 
 /**
+ * The tolerated `slug` key (docs/ARCHITECTURE.md §5). It exists because the editor writes
+ * it on save; the rule that its value must be absent, empty or the entry's id is enforced
+ * in `loader.ts`, because a collection schema never sees the id. Both halves are pinned:
+ * here that any string is accepted and then dropped, and there that a mismatched value
+ * fails the build naming the file.
+ */
+describe('tolerated slug key', () => {
+  const rows = [
+    { name: 'blog', schema: blogFrontmatterSchema, entry: validBlog },
+    { name: 'project', schema: projectFrontmatterSchema, entry: validProject },
+  ] as const;
+
+  it('has no slug in either parsed type, so a component cannot read one', () => {
+    // The runtime half is `'slug' in parsed` above; this is the compile-time half, and it
+    // is what `astro check` enforces — a `.parse()` result cannot prove that the column a
+    // component would reach for does not exist in the type it compiles against.
+    const blogHasSlug: 'slug' extends keyof BlogFrontmatter ? true : false = false;
+    const projectHasSlug: 'slug' extends keyof ProjectFrontmatter ? true : false = false;
+
+    expect([blogHasSlug, projectHasSlug]).toEqual([false, false]);
+  });
+
+  for (const row of rows) {
+    it(`drops the ${row.name} slug the editor writes, so no consumer sees a second source of truth`, () => {
+      const parsed = row.schema.parse({ ...row.entry, slug: '' });
+
+      expect('slug' in parsed).toBe(false);
+    });
+
+    it(`drops a ${row.name} slug that repeats the id and one that does not, leaving the comparison to the loader`, () => {
+      // The schema cannot tell these apart — that is the reason the rule lives in the
+      // loader. What it must not do is keep either: a value that survived parsing would
+      // be a slug a component could read by mistake.
+      expect('slug' in row.schema.parse({ ...row.entry, slug: 'this-entries-id' })).toBe(false);
+      expect('slug' in row.schema.parse({ ...row.entry, slug: 'some-other-entry' })).toBe(false);
+    });
+
+    it(`rejects a non-string ${row.name} slug, which is not a tolerated spelling`, () => {
+      const result = row.schema.safeParse({ ...row.entry, slug: 42 });
+
+      expect(result.success).toBe(false);
+      expect(firstIssuePath(result)).toBe('slug');
+    });
+  }
+});
+
+/**
  * The biconditional the whole fix rests on: `YAML_TIMESTAMP` matches exactly the
  * spellings the installed parser turns into a `Date`, and no others.
  *
