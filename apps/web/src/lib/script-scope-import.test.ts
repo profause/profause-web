@@ -176,7 +176,7 @@ describe('script scope', () => {
       }),
     );
     expect(relative.get('no script tag loads from another origin')?.ok).toBe(true);
-    expect(relative.get('no external script src')?.ok).toBe(true);
+    expect(relative.get('every script src resolves to an emitted file')?.ok).toBe(true);
   });
 
   it('keeps a protocol-relative src red on both ids', () => {
@@ -185,7 +185,7 @@ describe('script scope', () => {
       fixture({ 'index.html': page('<script src="//evil.example/x.js"></script>') }),
     );
     expect(protocolRelative.get('no script tag loads from another origin')?.ok).toBe(false);
-    expect(protocolRelative.get('no external script src')?.ok).toBe(false);
+    expect(protocolRelative.get('every script src resolves to an emitted file')?.ok).toBe(false);
   });
 
   it('names the page itself when a src resolves to it', () => {
@@ -193,8 +193,8 @@ describe('script scope', () => {
     // Same origin, so the origin id stays silent; a page is not a script, and the detail
     // must name what it resolved to rather than call the file absent.
     expect(query.get('no script tag loads from another origin')?.ok).toBe(true);
-    expect(query.get('no external script src')?.ok).toBe(false);
-    expect(query.get('no external script src')?.detail).toContain(
+    expect(query.get('every script src resolves to an emitted file')?.ok).toBe(false);
+    expect(query.get('every script src resolves to an emitted file')?.detail).toContain(
       'which resolves to the page itself (blog/probe2.html)',
     );
   });
