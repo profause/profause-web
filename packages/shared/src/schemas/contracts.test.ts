@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import * as barrel from '../index.js';
 import {
-  adminClaimsSchema,
   newsCategories,
   newsCategorySchema,
   newsItemBaseSchema,
@@ -10,12 +10,14 @@ import {
   newsStatuses,
   publishedRequiresSlug,
   reviewEventSchema,
-  type AdminClaimsParsed,
+  reviewVias,
   type NewsItem,
   type NewsItemInput,
   type NewsItemParsed,
   type NewsSourceParsed,
+  type ReviewEvent,
   type ReviewEventParsed,
+  type ReviewVia,
 } from '../index.js';
 
 const fingerprint = 'a'.repeat(64);
@@ -30,6 +32,15 @@ type SameKeys<A, B> =
   (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
 
 const newsItemKeysMatch: SameKeys<keyof NewsItemParsed, keyof NewsItem> = true;
+const reviewEventKeysMatch: SameKeys<keyof ReviewEventParsed, keyof ReviewEvent> = true;
+
+/**
+ * `reviewVias` is declared `satisfies readonly ReviewVia[]`, which only proves the list
+ * has no member outside the union. This closes the other direction, so a member added to
+ * `ReviewVia` without the list (or the reverse) fails to compile.
+ */
+type ReviewViasCoverUnion = ReviewVia extends (typeof reviewVias)[number] ? true : never;
+const reviewViasCoverTheUnion: ReviewViasCoverUnion = true;
 
 const pendingItem: NewsItem = {
   id: 'news_001',
@@ -192,6 +203,34 @@ describe('review event schema', () => {
   it('rejects an actorEmail that is not an email', () => {
     expect(reviewEventSchema.safeParse({ ...event, actorEmail: 'admin' }).success).toBe(false);
   });
+
+  it('records how the event was written, and accepts one written before `via` existed', () => {
+    for (const via of reviewVias) {
+      expect(reviewEventSchema.parse({ ...event, via }).via).toBe(via);
+    }
+    // Events written by the dashboard before 2026-12-10 carry no `via` (ADR-006).
+    expect(reviewEventSchema.parse(event).via).toBeUndefined();
+  });
+
+  it('rejects a `via` that is neither the editorial CLI nor the Console', () => {
+    for (const via of ['dashboard', 'admin-ui', '', 'EDITORIAL-CLI', 'cli']) {
+      const result = reviewEventSchema.safeParse({ ...event, via });
+      expect(result.success, `${via || '(empty)'} must not be a valid via`).toBe(false);
+      expect(result.error?.issues.some((issue) => issue.path.includes('via'))).toBe(true);
+    }
+  });
+
+  it('keeps the event schema and the §5 interface mutually assignable', () => {
+    const parsed: ReviewEventParsed = reviewEventSchema.parse({
+      ...event,
+      via: 'editorial-cli',
+    });
+    const asContract: ReviewEvent = parsed;
+    expect(asContract.via).toBe('editorial-cli');
+    // Fails at compile time (reviewEventKeysMatch above) when the two shapes drift.
+    expect(reviewEventKeysMatch).toBe(true);
+    expect(reviewViasCoverTheUnion).toBe(true);
+  });
 });
 
 describe('news source schema', () => {
@@ -261,11 +300,51 @@ describe('URL contracts are http(s) only', () => {
   });
 });
 
-describe('admin claims schema', () => {
-  it('accepts only the literal admin claim', () => {
-    const parsed: AdminClaimsParsed = adminClaimsSchema.parse({ admin: true });
-    expect(parsed.admin).toBe(true);
-    expect(adminClaimsSchema.safeParse({ admin: false }).success).toBe(false);
-    expect(adminClaimsSchema.safeParse({}).success).toBe(false);
+/**
+ * The barrel is the contract (docs/ARCHITECTURE.md §5): `apps/web`, `apps/functions` and
+ * `tools/editorial` import `@profause-web/shared` and never a file inside it. So a removed
+ * export is asserted here, through the entry point, not by the absence of a file.
+ *
+ * The list is exact on purpose: a new runtime export is a §5 interface change, which
+ * `AGENTS.md` makes the lead's decision, so it fails here and is confirmed in a diff that
+ * says why. Re-adding `AdminClaims`' runtime half (`adminClaimsSchema`) fails this test.
+ */
+describe('public barrel', () => {
+  it('exports exactly the contract, with no admin surface (ADR-006)', () => {
+    expect(Object.keys(barrel).sort()).toEqual([
+      'coverImageSchema',
+      'isoDateTimeSchema',
+      'newsCategories',
+      'newsCategorySchema',
+      'newsItemBaseSchema',
+      'newsItemSchema',
+      'newsSourceSchema',
+      'newsStatusSchema',
+      'newsStatuses',
+      'publishedRequiresSlug',
+      'reviewActionSchema',
+      'reviewActions',
+      'reviewChangeSchema',
+      'reviewChangesSchema',
+      'reviewEventSchema',
+      'reviewViaSchema',
+      'reviewVias',
+    ]);
+  });
+
+  it('exports no value whose name mentions an admin claim', () => {
+    expect(Object.keys(barrel).filter((name) => /admin|claim/i.test(name))).toEqual([]);
   });
 });
+
+/**
+ * Type-only exports are invisible to `Object.keys`, so the deletion of `AdminClaims` and
+ * `AdminClaimsParsed` is pinned by two probes that must fail to compile. They are not
+ * decoration: `tsc -p tsconfig.json --noEmit` (this workspace's `check`) reports an unused
+ * `@ts-expect-error` as an error, so re-exporting either type turns `check` red until the
+ * probe is removed deliberately, in the diff that explains why.
+ */
+// @ts-expect-error — AdminClaims is deleted with ADR-006; the barrel must not export it.
+export type AdminClaimsProbe = barrel.AdminClaims;
+// @ts-expect-error — AdminClaimsParsed is deleted with ADR-006; the barrel must not export it.
+export type AdminClaimsParsedProbe = barrel.AdminClaimsParsed;

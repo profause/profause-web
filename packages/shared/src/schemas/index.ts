@@ -1,4 +1,3 @@
-export { adminClaimsSchema, type AdminClaimsParsed } from './admin.js';
 export {
   coverImageSchema,
   isoDateTimeSchema,
@@ -18,6 +17,8 @@ export {
   reviewChangeSchema,
   reviewChangesSchema,
   reviewEventSchema,
+  reviewViaSchema,
+  reviewVias,
   type ReviewEventParsed,
 } from './review.js';
 export { newsSourceSchema, type NewsSourceParsed } from './source.js';
