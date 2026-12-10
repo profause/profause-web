@@ -722,6 +722,7 @@ check(
   const scriptBodies = [];
   const inlineCensus = new Map();
   const exemptCensus = new Map();
+  const externalScripts = [];
   for (const file of emittedFiles.filter((name) => name.endsWith('.js'))) {
     const body = readFileSync(file, 'utf8');
     // An empty file is not a body the scan could have read, and counting it as one is
@@ -733,8 +734,14 @@ check(
   for (const file of emittedFiles.filter((name) => name.endsWith('.html'))) {
     const html = readFileSync(file, 'utf8');
     for (const [, attrs, body] of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)) {
-      // An external script is the `.js` sweep's subject, not a second copy of it.
-      if (/\bsrc\s*=/.test(attrs)) continue;
+      // A script loaded from elsewhere is scanned by nobody here: its body is empty and
+      // the file it names is not in `dist`. It is collected for the origin check below
+      // instead of being counted as a second copy of the `.js` sweep.
+      const src = /\bsrc\s*=\s*["']([^"']*)["']/.exec(attrs)?.[1];
+      if (src !== undefined) {
+        externalScripts.push({ where: relativeToDist(file), src });
+        continue;
+      }
       const type = /\btype\s*=\s*["']([^"']*)["']/.exec(attrs)?.[1].toLowerCase() ?? '';
       const censusKey = type === '' ? 'untyped' : type.replace(/^application\//, '');
       if (PROSE_SCRIPT_TYPES.has(type)) {
@@ -775,6 +782,44 @@ check(
     mentionFirebase.length === 0
       ? `${scriptBodies.length} script bodies scanned`
       : `found in ${mentionFirebase.map(({ where }) => where).join(', ')}`,
+  );
+
+  // A `<script src>` is the one hole both sweeps above leave, and it is the hole that
+  // matters: the body is empty, so there is no script to scan, and the file it names is
+  // fetched from somewhere else, so it is never under `dist` for the `.js` sweep to find.
+  // `https://www.gstatic.com/firebasejs/…` is exactly the shape this gate exists to
+  // forbid, and it would be invisible without this line.
+  //
+  // Four clauses, in order, because `.origin` alone blesses three bugs: a browser reads
+  // `src=""` as the document URL and `src="?q=1"` as a same-document fetch, so both are
+  // "same origin" while loading nothing this gate knows about; and `javascript:`/`data:`
+  // resolve to origin `null`, which must stay red rather than be read as "no origin to
+  // compare". Clause three is what does that work: a source without a scheme is not a
+  // URL this rule can reason about, so it fails before any origin is parsed.
+  //
+  // The origin is the fourth spelling of it in this file — the sitemap/canonical
+  // expectation and the two og-image checks carry the others — and unifying them is F34,
+  // deliberately not this batch. It stays a literal rather than being read off the
+  // sitemap because a rule about script origins should stand on its own value instead of
+  // deriving "the site" from a sibling artefact that may be absent or broken.
+  const SITE_ORIGIN = 'https://profause.online';
+  const isSameOrigin = (src) => {
+    if (src.trim() === '') return false;
+    if (src.startsWith('/')) return !src.startsWith('//');
+    if (!/^[a-z][a-z0-9+.-]*:/i.test(src)) return false;
+    try {
+      return new URL(src, SITE_ORIGIN).origin === SITE_ORIGIN;
+    } catch {
+      return false;
+    }
+  };
+  const foreignScripts = externalScripts.filter(({ src }) => !isSameOrigin(src));
+  check(
+    'no script tag loads from another origin',
+    foreignScripts.length === 0,
+    foreignScripts.length === 0
+      ? `${externalScripts.length} <script src> tag(s), all same-origin`
+      : foreignScripts.map(({ where, src }) => `${where} loads ${JSON.stringify(src)}`).join(', '),
   );
 }
 
