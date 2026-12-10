@@ -1,0 +1,181 @@
+---
+/**
+ * Mobile navigation (P2-02).
+ *
+ * Below the `md` breakpoint the header keeps only the menu trigger; the links live
+ * in a modal `<dialog>`, so the browser provides what a hand-rolled menu gets
+ * wrong: the rest of the page is inert, focus is trapped and restored to the
+ * trigger, and Escape closes it. Without JS the trigger does nothing — the header
+ * nav is the same list, so the site stays navigable at every width.
+ */
+import SiteNav from './SiteNav.astro';
+---
+
+<button
+  type="button"
+  class="menu-trigger"
+  aria-expanded="false"
+  aria-controls="site-menu"
+  data-site-menu-open
+>
+  <span class="sr-only">Open menu</span>
+  <svg
+    width="20"
+    height="20"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.75"
+    stroke-linecap="round"
+    aria-hidden="true"
+  >
+    <path d="M4 7h16M4 12h16M4 17h16"></path>
+  </svg>
+</button>
+
+<dialog id="site-menu" class="site-menu" aria-labelledby="site-menu-title" data-site-menu>
+  <div class="site-menu__panel">
+    <div class="site-menu__head">
+      <h2 id="site-menu-title" class="site-menu__title">
+        Menu
+      </h2>
+      <button type="button" class="site-menu__close" data-site-menu-close autofocus>
+        <span class="sr-only">Close menu</span>
+        <svg
+          width="20"
+          height="20"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.75"
+          stroke-linecap="round"
+          aria-hidden="true"
+        >
+          <path d="M6 6l12 12M18 6L6 18"></path>
+        </svg>
+      </button>
+    </div>
+    <SiteNav layout="stacked" closeOnActivate />
+  </div>
+</dialog>
+
+<style>
+  .menu-trigger,
+  .site-menu__close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    border-radius: var(--app-radius);
+    color: var(--app-ink);
+    background-color: transparent;
+    border: 1px solid var(--app-border);
+  }
+
+  .menu-trigger:hover,
+  .site-menu__close:hover {
+    background-color: var(--app-surface);
+  }
+
+  @media (min-width: 48rem) {
+    .menu-trigger {
+      display: none;
+    }
+  }
+
+  /* Reset the user-agent dialog box so the panel can own the whole viewport. */
+  .site-menu {
+    inset: 0;
+    width: 100%;
+    max-width: none;
+    height: 100%;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background-color: var(--app-surface-sunken);
+    opacity: 0;
+    transition:
+      opacity 150ms ease,
+      display 150ms allow-discrete,
+      overlay 150ms allow-discrete;
+  }
+
+  .site-menu[open] {
+    opacity: 1;
+  }
+
+  .site-menu::backdrop {
+    background-color: rgb(2 6 23 / 55%);
+  }
+
+  .site-menu__panel {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    width: min(22rem, 85vw);
+    height: 100%;
+    margin-left: auto;
+    padding: 1rem;
+    /* `svh` avoids a jump when the mobile browser bar collapses. */
+    min-height: 100svh;
+    background-color: var(--app-canvas);
+    border-inline-start: 1px solid var(--app-border);
+    transform: translateX(0);
+    transition: transform 150ms ease;
+  }
+
+  @starting-style {
+    .site-menu[open] {
+      opacity: 0;
+    }
+
+    .site-menu[open] .site-menu__panel {
+      transform: translateX(1.5rem);
+    }
+  }
+
+  .site-menu__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+
+  .site-menu__title {
+    margin: 0;
+    font-size: 0.875rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--app-ink-muted);
+  }
+</style>
+
+<script>
+  const trigger = document.querySelector<HTMLButtonElement>('[data-site-menu-open]');
+  const menu = document.querySelector<HTMLDialogElement>('[data-site-menu]');
+  const closeButton = menu?.querySelector<HTMLButtonElement>('[data-site-menu-close]');
+
+  if (trigger !== null && menu !== null) {
+    trigger.addEventListener('click', () => {
+      menu.showModal();
+      trigger.setAttribute('aria-expanded', 'true');
+    });
+
+    closeButton?.addEventListener('click', () => menu.close());
+
+    // Escape is handled natively by the modal dialog; only the trigger state needs
+    // to follow, whatever closed it (button, Escape, backdrop).
+    menu.addEventListener('close', () => trigger.setAttribute('aria-expanded', 'false'));
+
+    // A click on the dialog itself — outside the panel — is a light dismiss. The
+    // panel covers the rest, so this does not fire for clicks inside the menu.
+    menu.addEventListener('click', (event) => {
+      if (event.target === menu) {
+        menu.close();
+      }
+    });
+  }
+</script>

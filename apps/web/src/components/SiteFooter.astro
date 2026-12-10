@@ -1,0 +1,21 @@
+---
+/**
+ * Site footer (P2-02): the same navigation as the header (one list, two
+ * placements), the site name and a build-time copyright line.
+ */
+import SiteNav from './SiteNav.astro';
+import { SITE } from '../lib/site';
+
+const year = new Date().getFullYear();
+---
+
+<footer class="border-border bg-surface border-t">
+  <div class="text-ink-muted mx-auto flex w-full max-w-6xl flex-col gap-2 px-4 py-8 text-sm sm:flex-row sm:items-center sm:justify-between sm:px-6">
+    <p class="m-0">
+      © {year} {SITE.name}
+    </p>
+    <nav aria-label="Footer">
+      <SiteNav />
+    </nav>
+  </div>
+</footer>

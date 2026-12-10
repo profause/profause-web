@@ -1,0 +1,43 @@
+---
+/**
+ * The primary navigation list (P2-02). Rendered twice — inline in the header from
+ * `md` up, and inside the mobile menu dialog — from the same source, so the two can
+ * never disagree. The current page is marked with `aria-current="page"`, not colour
+ * alone.
+ */
+import { NAV_ITEMS, isCurrentRoute } from '../lib/nav';
+
+interface Props {
+  /** `horizontal` in the header, `stacked` inside the mobile menu. */
+  layout?: 'horizontal' | 'stacked';
+  /** Adds the class needed to close the mobile menu when a link is activated. */
+  closeOnActivate?: boolean;
+}
+
+const { layout = 'horizontal', closeOnActivate = false } = Astro.props;
+const pathname = Astro.url.pathname;
+const listClass =
+  layout === 'horizontal' ? 'flex flex-wrap items-center gap-1' : 'flex flex-col gap-1';
+const linkClass =
+  layout === 'horizontal'
+    ? 'rounded-md px-3 py-2 text-sm font-medium no-underline hover:bg-surface'
+    : 'block rounded-md px-3 py-3 text-base font-medium no-underline hover:bg-surface';
+---
+
+<ul class={listClass}>
+  {NAV_ITEMS.map((item) => {
+    const current = isCurrentRoute(pathname, item.href);
+    return (
+      <li>
+        <a
+          href={item.href}
+          class:list={[linkClass, current ? 'text-ink' : 'text-ink-muted']}
+          aria-current={current ? 'page' : undefined}
+          data-nav-link={closeOnActivate ? '' : undefined}
+        >
+          {item.label}
+        </a>
+      </li>
+    );
+  })}
+</ul>
