@@ -217,7 +217,15 @@
 }
 
 .prose table {
-  width: 100%;
+  /*
+   * An authored table is as wide as its content, and a table cannot be widened by
+   * wrapping its cells — so on a 320 px viewport it pushed the page sideways
+   * (measured: scrollWidth 451 against 320). Block layout makes the table its own
+   * scroll container; the rows keep their table semantics, only the outer box scrolls.
+   */
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
   border-collapse: collapse;
   font-size: 0.9375rem;
 }
