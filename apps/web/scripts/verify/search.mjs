@@ -33,6 +33,12 @@ import { navigate } from './navigate.mjs';
  * `search.ts`, because type stripping does not add extensions. The hook fills that in and
  * changes nothing else. Loaded from `src/`, not from `dist/`: the built chunks are bundled
  * and export nothing.
+ *
+ * The cost, stated because it is accepted deliberately rather than overlooked: this harness
+ * depends on Node stripping `src/` TypeScript, so a syntax Node cannot erase — an `enum`, a
+ * `namespace`, a decorator — breaks `search.mjs` while `astro build` stays green. Nothing
+ * in these modules uses one today; if one appears, the fix is a build step for the check,
+ * not a hardcoded count (F40).
  */
 registerHooks({
   resolve(specifier, context, next) {
@@ -40,7 +46,17 @@ registerHooks({
       return next(specifier, context);
     } catch (error) {
       if (specifier.startsWith('.') && !/\.[cm]?[jt]s$/.test(specifier)) {
-        return next(`${specifier}.ts`, context);
+        // The retry runs for every relative extensionless specifier, so a genuine failure
+        // would otherwise surface as a message about a `.ts` that never existed and the
+        // original would be gone (F40). Measured: passing `cause` through the retry's
+        // context changes nothing — node builds its own error — while rethrowing the first
+        // error names the specifier that was actually asked for (`Cannot find module
+        // './nope'` rather than `'./nope.ts'`).
+        try {
+          return next(`${specifier}.ts`, context);
+        } catch {
+          throw error;
+        }
       }
       throw error;
     }
@@ -555,7 +571,7 @@ let firstHref = null;
   const announcements = await page.evaluate(() => window.__announcements);
   const distinct = [...new Set(announcements)];
   check(
-    'a keystroke that does not change the count re-announces the same words',
+    'at least one keystroke that does not change the count re-announces the same words',
     // At least one mutation, so the observer is proven to be attached to a region the
     // component writes to; one distinct value, so no keystroke changed the words.
     announcements.length > 0 && distinct.length === 1 && distinct[0] === first,

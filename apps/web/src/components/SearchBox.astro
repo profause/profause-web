@@ -118,7 +118,7 @@
   /* The option rows and everything inside them are built by the island, so they carry no
      scope attribute and Astro's scoped selectors never matched them: measured on the built
      page, an option computed `display: inline`, `padding: 0`, and the active row had a
-     transparent background, so nothing marked which result Enter would open (F39). These
+     transparent background, so nothing marked which result Enter would open (F41). These
      four classes are `:global()` because they are only ever applied from the script; the
      names are unique to this component. */
   :global(.search__option) {
