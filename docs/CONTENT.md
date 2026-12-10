@@ -214,13 +214,21 @@ rather than a frontmatter key. Creating an entry writes `apps/web/src/content/bl
 editing one rewrites that file. The slug is the file name, so renaming the file is still how a URL
 changes.
 
-**What a save writes, and the one step it adds.** Measured from a draft created in the editor:
-Keystatic writes `slug: ''` as the first frontmatter key and puts the body directly after the
-closing `---`, with no blank line between them. `astro build` accepts that file exactly as written —
-allowing it is what the tolerated `slug` key is for (§5) — but `npm run format` is not a no-op on it:
-prettier adds the blank line after the fence, so `verify` stops at `format:check` until it runs. The
-loop after an editor save is the same as after a hand edit: save, `npm run format`, `npm run verify`,
-commit.
+**What a save writes, and the one step it adds.** Measured from an entry created in the editor:
+the title you type is written as `title: <your title>`, the file name is that title slugified
+(`editor-create-probe-round-trip.mdx`), and the form writes **no `slug` key at all** — nothing in a
+saved file defines the URL except the file name. `astro build` accepts the file exactly as written.
+What a save does not do is put a blank line after the closing `---`: the body starts on the next
+line, and `npm run format` is not a no-op on that, so `verify` stops at `format:check` until it runs.
+The loop after an editor save is the same as after a hand edit: save, `npm run format`, `npm run
+verify`, commit.
+
+That last point is worth a second sentence, because the editor used to get it wrong. Its title input
+was keyed to `slug`, so a **create** wrote `slug: <your title>` — and Astro's loader takes a truthy
+frontmatter `slug` as the entry id, so the build refused the entry for not being stored under its
+file name. The field is keyed to `title` now (`apps/web/keystatic.config.ts` says why in full), which
+is why a create and an edit both round-trip. If your frontmatter ever shows a `slug:` line the editor
+wrote, that is the regression coming back: delete the line and report it.
 
 **Do not write `slug:` by hand.** In frontmatter the key is tolerated only when it is empty or
 exactly the entry's id — the file name without its extension. Any other value fails the build naming
