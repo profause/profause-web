@@ -202,6 +202,8 @@ Drafted by Phase 2 for this lane (2026-12-10), to be owned and hardened here —
 
 Measured cost 22.66 s of checks locally, plus about a minute for a cold Chromium download; the step order matters because `check:browser` serves `dist` rather than building it, and a public `.env` copy must exist because the config validates at load.
 
+**A measured failure mode for this lane (2026-12-10):** the browser pass is load-sensitive, and when it fails under load it names a **route** rather than the cause. Phase 2's rehearsal of a content batch failed with `page.goto: Timeout 30000ms exceeded … navigating to "http://localhost:5599/projects"` and a whole-run time of **1107 s** where the same pass takes **22.85 s**; the machine's load average was **76**, with `cfprefsd` at 76% CPU and an unrelated Docker backend, and an immediate re-run of the *unchanged* tree was green. So the requirements here are not only `timeout-minutes` and a dedicated runner but a **diagnosing** failure: on a navigation timeout the pass must print the elapsed time and the machine's load average before the route name, and any retry-once policy must be logged in the output as a retry rather than passing silently — a check that reports "responsive layout is broken" when a runner is oversubscribed is the fails-open shape in reverse, and it costs the next reader an afternoon.
+
 - **P6-01** `ci.yml`: install (cached), `npm run verify`, rules tests, artifact upload, on PRs and main.
 - **P6-02** Branch protection requirements documented; required checks listed.
 - **P6-03** Deploy workflow: only from `main`, requires CI green, uses `FIREBASE_SERVICE_ACCOUNT_JSON` from GitHub Secrets, deploys hosting + functions + rules; concurrency guard.
