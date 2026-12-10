@@ -12,7 +12,7 @@ import { expectDenied, startTestEnvironment } from './test-environment';
  * be asserted here moved with the write path (P4R-03), and are asserted there.
  *
  * Run with:
- *   firebase emulators:exec --only firestore,storage 'npm -w apps/functions run test:rules'
+ *   npx firebase emulators:exec --only firestore,storage 'npm -w apps/functions run test:rules'
  */
 
 const COVER_PATH = 'news/covers/news-0001/cover.png';

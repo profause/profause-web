@@ -53,4 +53,17 @@ describe('health handler', () => {
   it('declares its region explicitly', () => {
     expect(REGION).toBe('europe-west1');
   });
+
+  it('identifies the build it is running from', () => {
+    // Imported from `src/`, there is no embedded constant, so the module reports `source`.
+    // The id that matters is the served one: `tests/functions/build-id-emulator.test.ts`
+    // compares it with `lib/build-id.json`, which is how a stale bundle is caught (F17).
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const response = createResponse();
+
+    handleHealth({ method: 'GET', path: '/health' }, response);
+
+    expect(response.body).toMatchObject({ buildId: 'source' });
+    expect(JSON.parse(String(log.mock.calls[0]?.[0]))).toMatchObject({ severity: 'INFO' });
+  });
 });

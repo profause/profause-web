@@ -1,4 +1,5 @@
 import { onRequest } from 'firebase-functions/v2/https';
+import { BUILD_ID } from './build-id.js';
 import { logger } from './logging.js';
 
 /** Single place to change the deployment region. */
@@ -29,6 +30,10 @@ export function handleHealth(request: HealthRequest, response: HealthResponse): 
   response.status(200).json({
     ok: true,
     service: 'profause-web-functions',
+    // Which build is answering. A function instance loads its bundle at first invocation and
+    // keeps it, so this names the code being served, not whatever `lib/` holds now —
+    // `tests/functions/build-id-emulator.test.ts` fails naming both ids when they differ (F17).
+    buildId: BUILD_ID,
     time: new Date().toISOString(),
   });
 }

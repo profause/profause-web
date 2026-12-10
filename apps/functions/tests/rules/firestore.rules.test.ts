@@ -29,7 +29,7 @@ import { newsItemFixture, reviewEventFixture, sourceFixture } from './fixtures';
  * that a stranger cannot read or a write that a stranger cannot make.
  *
  * Run with:
- *   firebase emulators:exec --only firestore 'npm -w apps/functions run test:rules'
+ *   npx firebase emulators:exec --only firestore 'npm -w apps/functions run test:rules'
  */
 
 const PUBLISHED_ID = 'news-published-1';
