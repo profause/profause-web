@@ -2,29 +2,24 @@
 /**
  * Tag page (P3-02): the published articles carrying one tag.
  *
- * The term list comes from `blogTags(await getCollection('blog'))`, which excludes
- * drafts itself, so this page never pre-filters. The article list is built from
- * `publishedPosts` and matched on `termSlug`, because `postsWithTag` does not keep the
- * entry type yet (P3-02 T1): once it is generic this predicate is deleted and the
- * `ArticleCard` below is unchanged.
+ * The term list comes from `blogTags(await getCollection('blog'))` and the articles from
+ * `postsWithTag(entries, term.slug)`; both exclude drafts themselves, so this page holds
+ * no filter of its own — the helper's is the only one (P3-02 T1 made `postsWithTag`
+ * generic, so the entries keep the type `getCollection` gave them).
  */
 import { getCollection } from 'astro:content';
 import type { GetStaticPaths } from 'astro';
 import ArticleCard from '../../../components/ArticleCard.astro';
 import BaseLayout from '../../../layouts/BaseLayout.astro';
 import { TAXONOMY_HREF } from '../../../lib/blog-urls';
-import { blogTags, publishedPosts, termSlug } from '../../../lib/content';
+import { blogTags, postsWithTag } from '../../../lib/content';
 
 export const getStaticPaths = (async () => {
   const entries = await getCollection('blog');
-  const posts = publishedPosts(entries);
 
   return blogTags(entries).map((term) => ({
     params: { tag: term.slug },
-    props: {
-      term,
-      posts: posts.filter((entry) => entry.data.tags.some((tag) => termSlug(tag) === term.slug)),
-    },
+    props: { term, posts: postsWithTag(entries, term.slug) },
   }));
 }) satisfies GetStaticPaths;
 

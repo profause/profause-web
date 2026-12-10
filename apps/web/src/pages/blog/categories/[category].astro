@@ -3,27 +3,23 @@
  * Category page (P3-02): the published articles filed under one category.
  *
  * `category` is a free string in the schema, so the category set is whatever published
- * entries use — `blogCategories` derives it and excludes drafts itself. The article
- * list is matched on `termSlug` for the same reason as the tag page: `postsInCategory`
- * does not keep the entry type until P3-02 T1, and when it does this predicate goes.
+ * entries use — `blogCategories` derives it and excludes drafts itself. The articles come
+ * from `postsInCategory(entries, term.slug)`, which excludes drafts and keeps the entry
+ * type (P3-02 T1), so this page holds no filter of its own.
  */
 import { getCollection } from 'astro:content';
 import type { GetStaticPaths } from 'astro';
 import ArticleCard from '../../../components/ArticleCard.astro';
 import BaseLayout from '../../../layouts/BaseLayout.astro';
 import { TAXONOMY_HREF } from '../../../lib/blog-urls';
-import { blogCategories, publishedPosts, termSlug } from '../../../lib/content';
+import { blogCategories, postsInCategory } from '../../../lib/content';
 
 export const getStaticPaths = (async () => {
   const entries = await getCollection('blog');
-  const posts = publishedPosts(entries);
 
   return blogCategories(entries).map((term) => ({
     params: { category: term.slug },
-    props: {
-      term,
-      posts: posts.filter((entry) => termSlug(entry.data.category) === term.slug),
-    },
+    props: { term, posts: postsInCategory(entries, term.slug) },
   }));
 }) satisfies GetStaticPaths;
 

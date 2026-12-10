@@ -43,6 +43,31 @@ function walk(dir, predicate = () => true) {
   return found;
 }
 
+/**
+ * A frontmatter list, in both spellings the collection uses: `tags: [a, b]` on one line
+ * and a `- a` block under the key. Anything else yields `[]`, which reads as "this
+ * entry carries no term" — the assertion that every tagged article is reachable is what
+ * notices if that ever stops describing the content.
+ */
+function readList(frontmatter, key) {
+  const flow = new RegExp(`^\\s*${key}:\\s*\\[(.*?)\\]`, 'm').exec(frontmatter);
+  if (flow !== null) {
+    return flow[1]
+      .split(',')
+      .map((item) => item.trim().replace(/^['"]|['"]$/g, ''))
+      .filter((item) => item !== '');
+  }
+  const block = new RegExp(`^\\s*${key}:\\s*\\r?\\n((?:\\s*-[^\\n]*\\r?\\n?)+)`, 'm').exec(
+    frontmatter,
+  );
+  if (block !== null) {
+    return [...block[1].matchAll(/-[ \t]*(.+?)[ \t]*$/gm)].map((match) =>
+      match[1].replace(/^['"]|['"]$/g, ''),
+    );
+  }
+  return [];
+}
+
 /** `draft: true`, `draft: false` and "absent" (schema default is true) from frontmatter. */
 function readEntries(collection) {
   const dir = join(contentDir, collection);
@@ -52,6 +77,7 @@ function readEntries(collection) {
     const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] ?? '';
     const draftMatch = /^\s*draft:\s*(true|false)\s*$/m.exec(frontmatter);
     const titleMatch = /^\s*title:\s*['"]?(.+?)['"]?\s*$/m.exec(frontmatter);
+    const categoryMatch = /^\s*category:\s*['"]?(.*?)['"]?\s*$/m.exec(frontmatter);
     const id = relative(dir, file).replace(/\.(md|mdx)$/, '');
     return {
       id,
@@ -60,6 +86,10 @@ function readEntries(collection) {
       // forgets the field must not be treated as published here either.
       draft: draftMatch === null ? true : draftMatch[1] === 'true',
       title: titleMatch?.[1] ?? '',
+      // The two fields a term page is generated from. Read from the file, like `draft`
+      // above, so the routes are judged against the content and not against a list.
+      tags: readList(frontmatter, 'tags'),
+      category: categoryMatch?.[1] ?? '',
     };
   });
 }
@@ -340,6 +370,67 @@ check(
     : `blog/page/2 is absent (${publishedBlog.length} published, all on page 1)`,
   needsPage2 === hasPage2,
 );
+
+// 7. A term page that exists but lists nothing. Existence alone was not enough: after
+// the P3-02 swap the only filter on a tag or category page is the helper's, so a helper
+// that returned `[]` would leave every page present, valid and empty — the route checks
+// above would stay green. These read the article links out of the built pages and hold
+// them against the ids on disk, with no copy of the slug rules here: the properties are
+// "a term page lists published articles" and "every article that carries a term is
+// reachable from the term's page".
+const blogEntries = readEntries('blog');
+const draftBlogIds = new Set(blogEntries.filter((entry) => entry.draft).map((e) => e.id));
+const allBlogIds = new Set(blogEntries.map((entry) => entry.id));
+
+/** The published articles a built page links to, by id. */
+function linkedArticles(page) {
+  const html = indexHtml.get(page) ?? '';
+  return [...html.matchAll(/href="\/blog\/([^"/?#]+)"/g)]
+    .map((match) => match[1])
+    .filter((id) => allBlogIds.has(id));
+}
+
+function termPageChecks({ label, pages, expected, noun }) {
+  const links = new Map(pages.map((page) => [page, linkedArticles(page)]));
+  const empty = pages.filter((page) => links.get(page).length === 0);
+  check(
+    `every ${label} page lists at least one article (${pages.length} pages)`,
+    empty.length === 0,
+    empty.join(', '),
+  );
+
+  const leaked = [...links].filter(([, ids]) => ids.some((id) => draftBlogIds.has(id)));
+  check(
+    `no ${label} page links a draft`,
+    leaked.length === 0,
+    leaked.map(([page]) => page).join(', '),
+  );
+
+  const reachable = new Set([...links.values()].flat());
+  const unreachable = expected.filter((entry) => !reachable.has(entry.id));
+  check(
+    `every ${noun} article is reachable from a ${label} page (${expected.length})`,
+    expected.length > 0 && unreachable.length === 0,
+    unreachable.length > 0
+      ? `not linked anywhere: ${unreachable.map((entry) => entry.id).join(', ')}`
+      : `reachable: ${expected.map((entry) => entry.id).join(', ')}`,
+  );
+}
+
+termPageChecks({
+  label: 'tag',
+  pages: tagPages,
+  // An article only reaches a tag page through a tag it actually carries.
+  expected: blogEntries.filter((entry) => !entry.draft && entry.tags.length > 0),
+  noun: 'tagged',
+});
+termPageChecks({
+  label: 'category',
+  pages: categoryPages,
+  // `category` is required by the schema, so every published article has one.
+  expected: blogEntries.filter((entry) => !entry.draft),
+  noun: 'published',
+});
 
 console.log(
   failures === 0

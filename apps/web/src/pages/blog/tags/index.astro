@@ -4,12 +4,12 @@
  *
  * The terms come from the entries themselves (`blogTags`/`blogCategories` exclude
  * drafts), so a new category needs no code change and a typo'd tag appears as its own
- * row instead of vanishing into an "other" bucket. Hrefs come from `lib/blog-urls`, so
- * the tag page URL is built in one place.
+ * row instead of vanishing into an "other" bucket. Every row links to `term.href`, which
+ * `taxonomyHref` built when it made the term, so no page — this one included — composes
+ * a `/blog/tags/…` path itself.
  */
 import { getCollection } from 'astro:content';
 import BaseLayout from '../../../layouts/BaseLayout.astro';
-import { categoryHref, tagHref } from '../../../lib/blog-urls';
 import { blogCategories, blogTags } from '../../../lib/content';
 
 const entries = await getCollection('blog');
@@ -36,7 +36,7 @@ const countLabel = (count: number) => `${count} ${count === 1 ? 'article' : 'art
     <ul class="mt-4 max-w-prose list-none space-y-2 p-0" aria-labelledby="tags-heading">
       {tags.map((term) => (
         <li class="flex flex-wrap items-baseline gap-2">
-          <a href={tagHref(term.slug)} class="no-underline hover:underline">
+          <a href={term.href} class="no-underline hover:underline">
             {term.term}
           </a>
           <span class="text-ink-muted text-sm">{countLabel(term.count)}</span>
@@ -54,7 +54,7 @@ const countLabel = (count: number) => `${count} ${count === 1 ? 'article' : 'art
     <ul class="mt-4 max-w-prose list-none space-y-2 p-0" aria-labelledby="categories-heading">
       {categories.map((term) => (
         <li class="flex flex-wrap items-baseline gap-2">
-          <a href={categoryHref(term.slug)} class="no-underline hover:underline">
+          <a href={term.href} class="no-underline hover:underline">
             {term.term}
           </a>
           <span class="text-ink-muted text-sm">{countLabel(term.count)}</span>

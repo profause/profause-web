@@ -6,9 +6,13 @@
  * pagers, applied to taxonomy links. Every link and every `getStaticPaths` uses these,
  * so a tag is reachable by exactly one URL.
  *
- * `src/lib/content/**` (P3-02, T5) will publish `term.href`; when it does, these two
- * functions delegate to it and callers here do not change.
+ * The term URLs themselves are composed by `taxonomyHref` in `lib/content`, which also
+ * stamps them onto `TaxonomyTerm.href`; these two functions are the string-in form of
+ * the same builder, for the one caller that has a slug but no term — an article's own
+ * frontmatter. Nothing here duplicates the shape, so a term page and the link to it
+ * cannot disagree.
  */
+import { taxonomyHref } from './content/taxonomy';
 
 /** The taxonomy index: every tag in use, and a section for categories. */
 export const TAXONOMY_HREF = '/blog/tags';
@@ -21,10 +25,10 @@ export const BLOG_PAGE_SIZE = 10;
 
 /** `/blog/tags/<slug>` — no trailing slash (ADR-005). */
 export function tagHref(slug: string): string {
-  return `${TAXONOMY_HREF}/${slug}`;
+  return taxonomyHref('tags', slug);
 }
 
 /** `/blog/categories/<slug>` — no trailing slash (ADR-005). */
 export function categoryHref(slug: string): string {
-  return `/blog/categories/${slug}`;
+  return taxonomyHref('categories', slug);
 }
