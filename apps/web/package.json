@@ -10,7 +10,8 @@
     "preview": "astro preview",
     "check": "astro check",
     "test": "vitest run",
-    "test:rules": "vitest run --config vitest.rules.config.ts"
+    "test:rules": "vitest run --config vitest.rules.config.ts",
+    "render-gate": "node scripts/render-gate.mjs"
   },
   "dependencies": {
     "@astrojs/mdx": "8.2.0",

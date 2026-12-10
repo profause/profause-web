@@ -85,18 +85,28 @@ for (const [collection, route] of Object.entries(PAGES)) {
   const builtIds = builtPages
     .filter((page) => page.startsWith(`${route}/`) && page !== `${route}/index.html`)
     .map((page) => page.slice(route.length + 1).replace(/\/index\.html$/, ''));
+  // The entry that is missing is named, not only counted: "3 expected, 2 built" sends
+  // the reader back to the content directory to find out which one.
+  const missing = published
+    .filter((entry) => !builtIds.includes(entry.id))
+    .map((entry) => `${collection}/${entry.id}`);
 
   check(
     `${collection}: every published entry has a page (${published.length})`,
-    published.length > 0 && published.every((entry) => builtIds.includes(entry.id)),
-    `built: ${builtIds.join(', ') || 'none'}`,
+    published.length > 0 && missing.length === 0,
+    missing.length > 0
+      ? `missing: ${missing.join(', ')}`
+      : `built: ${builtIds.join(', ') || 'none'}`,
   );
+  const draftPages = drafts.filter((entry) => builtIds.includes(entry.id));
   check(
     `${collection}: no draft entry has a page`,
-    drafts.every((entry) => !builtIds.includes(entry.id)),
-    drafts.length === 0
-      ? 'no drafts present to test with'
-      : `drafts: ${drafts.map((entry) => entry.id).join(', ')}`,
+    draftPages.length === 0,
+    draftPages.length > 0
+      ? `published a draft: ${draftPages.map((entry) => `${collection}/${entry.id}`).join(', ')}`
+      : drafts.length === 0
+        ? 'no drafts present to test with'
+        : `drafts: ${drafts.map((entry) => entry.id).join(', ')}`,
   );
 
   // 2. Draft titles must not leak into a listing.
