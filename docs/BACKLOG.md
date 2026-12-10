@@ -75,7 +75,7 @@ Depends on: P1 gate. Must not edit `src/content/**`, `src/lib/content/**`, `keys
 - **P2-02** Responsive shell: header/nav/footer/skip-link, mobile menu keyboard accessible. *AC:* no horizontal scroll at 320/375/768/1280 px (screenshots or a Playwright check at those widths); tab order reaches all nav items; every nav link returns 200.
 - **P2-03** Home page (intro, featured projects, latest articles, latest news). *AC:* renders with real content collections and gracefully with empty collections; Lighthouse performance ≥ 90 on the built output.
 - **P2-04** About page from structured content, not hardcoded prose in the component.
-- **P2-05** Projects index + detail. *AC:* only non-draft entries listed; draft detail returns 404; each card links to its detail.
+- **P2-05** Projects index + detail, plus the site-wide 404 page (`src/pages/404.astro` → `dist/404.html`, which Firebase Hosting serves automatically under `cleanUrls`). *AC:* only non-draft entries listed; draft detail returns 404; an unknown route returns the 404 page with status 404 in the hosting emulator; each card links to its detail.
 - **P2-06** Blog index + article page (typography, TOC, reading time hook owned by L3). *AC:* draft absent from listing and not built; metadata per article present.
 - **P2-07** News page against a fixture of the `NewsItem` type until ADR-002 lands (depends on L5 for live data). *AC:* fixture-driven page renders approved/published items only, with source attribution and outbound links using `rel="noopener"`.
 - **P2-08** SEO: canonical URLs, OG/Twitter tags, `sitemap.xml`, `robots.txt`, JSON-LD for Article. *AC:* built output contains a sitemap listing every published route; every page has a unique title and description; OG image resolves.
