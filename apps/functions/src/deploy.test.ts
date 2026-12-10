@@ -43,7 +43,13 @@ const devDeps = manifest.devDependencies ?? {};
 function esbuildExternals(): string[] {
   const source = readFileSync(new URL('../scripts/build.mjs', import.meta.url), 'utf8');
   const match = /external:\s*\[([^\]]*)\]/.exec(source);
-  if (!match) {
+  // Returning `[]` here made the check below pass vacuously: a refactor that hoists
+  // the array into a `const` (so the literal is no longer inline) disabled it silently.
+  expect(
+    match,
+    'scripts/build.mjs must keep the esbuild externals as an inline `external: [...]` array',
+  ).not.toBeNull();
+  if (match === null) {
     return [];
   }
 
