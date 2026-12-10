@@ -546,6 +546,102 @@ check(
   forbidden.map((path) => path).join(', '),
 );
 
+// 13. The search index endpoint (P3-06). This file is invisible to every other check
+// here, which is why it needs its own: the page walk above looks for `index.html`,
+// `@astrojs/sitemap` skips non-page routes, and the link sweep follows `href`s — so if
+// `dist/search-index.json` stopped being emitted, every other assertion would stay green
+// while the combobox searched nothing. The expectation is read from the entries on disk
+// rather than from a count, so the render gate's draft probes (which add an entry with
+// `draft: true`) change both sides of the comparison instead of failing it.
+{
+  const indexPath = join(distDir, 'search-index.json');
+  const emitted = existsSync(indexPath);
+  check(
+    'search-index.json: the endpoint emitted a file',
+    emitted,
+    emitted ? relative(distDir, indexPath) : 'missing — the combobox would search nothing',
+  );
+
+  let index = null;
+  if (emitted) {
+    try {
+      index = JSON.parse(readFileSync(indexPath, 'utf8'));
+    } catch (error) {
+      check('search-index.json: parses as JSON', false, `${error.name}: ${error.message}`);
+    }
+  }
+
+  const documents = Array.isArray(index?.documents) ? index.documents : null;
+  check(
+    'search-index.json: is a versioned index with documents',
+    index !== null && index.version === 1 && documents !== null,
+    index === null
+      ? 'no index'
+      : `version ${String(index.version)}, ${documents?.length ?? 'no'} documents`,
+  );
+
+  if (documents !== null) {
+    // Both directions, derived from the frontmatter: every published entry must have a
+    // document, and no draft may have one. A filter that drops everything and a filter
+    // that drops nothing are different bugs, and each fails its own assertion.
+    const entriesOf = (collection, kind) =>
+      readEntries(collection).map((entry) => ({
+        href: `/${collection}/${entry.id}`,
+        kind,
+        id: entry.id,
+        draft: entry.draft,
+      }));
+    const entries = [...entriesOf('blog', 'article'), ...entriesOf('projects', 'project')];
+    const published = entries.filter((entry) => !entry.draft);
+    const drafts = entries.filter((entry) => entry.draft);
+    const hrefs = documents.map((document) => document.href);
+    const missing = published.filter((entry) => !hrefs.includes(entry.href));
+    const leaked = drafts.filter((entry) => hrefs.includes(entry.href));
+    const duplicated = hrefs.filter((href, position) => hrefs.indexOf(href) !== position);
+    const malformed = documents.filter(
+      (document) =>
+        typeof document.title !== 'string' ||
+        document.title.trim() === '' ||
+        typeof document.summary !== 'string' ||
+        (document.kind !== 'article' && document.kind !== 'project'),
+    );
+    const wrongKind = documents.filter((document) => {
+      const expected = entries.find((entry) => entry.href === document.href);
+      return expected !== undefined && expected.kind !== document.kind;
+    });
+
+    check(
+      `search-index.json: every published entry has a document (${published.length} entries)`,
+      published.length > 0 && missing.length === 0,
+      published.length === 0
+        ? 'no published entries on disk: nothing to test with'
+        : missing.map((entry) => entry.id).join(', '),
+    );
+    check(
+      `search-index.json: no draft is indexed (${drafts.length} drafts on disk)`,
+      leaked.length === 0,
+      drafts.length === 0
+        ? 'no drafts present to test with'
+        : leaked.map((entry) => entry.id).join(', '),
+    );
+    check(
+      'search-index.json: each href appears once',
+      duplicated.length === 0,
+      [...new Set(duplicated)].join(', '),
+    );
+    check(
+      'search-index.json: every document has a title, a summary and a known kind',
+      malformed.length === 0,
+      malformed.map((document) => String(document.href)).join(', '),
+    );
+    check(
+      'search-index.json: each document knows whether it is an article or a project',
+      wrongKind.length === 0,
+      wrongKind.map((document) => `${document.href}: ${String(document.kind)}`).join(', '),
+    );
+  }
+}
+
 console.log(
   failures === 0
     ? '\nall built-output checks passed'
