@@ -19,7 +19,19 @@ import type { BlogEntryLike } from './types';
 export const WORDS_PER_MINUTE = 220;
 export const CODE_WORDS_PER_MINUTE = 700;
 
-const FENCED_CODE = /^```[\s\S]*?^```/gm;
+// Known limit, stated rather than measured wrongly: both constants count
+// whitespace-separated words, so CJK prose has almost no separators and a 2,000-
+// character Japanese article reads as "1 min". The site's content is English and a
+// fabricated CJK rate would be worse than a documented one; changing the constant is
+// the fix if that stops being true.
+
+/**
+ * A fenced code block: ``` or ~~~, both of which MDX renders as code. A four-space
+ * indented code block and an unclosed fence are counted as prose — this measures an
+ * article for a badge, it is not a Markdown parser, and guessing would put a number
+ * on the page that the source does not support.
+ */
+const FENCED_CODE = /^(?:```|~~~)[\s\S]*?^(?:```|~~~)/gm;
 
 function countWords(text: string): number {
   const words = text.trim().split(/\s+/).filter((word) => word.length > 0);

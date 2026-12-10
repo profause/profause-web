@@ -15,9 +15,9 @@ describe('pageCount', () => {
   });
 
   it('refuses a page size below one instead of returning no pages', () => {
-    expect(() => pageCount(10, 0)).toThrowError(/positive integer/);
-    expect(() => pageCount(10, -3)).toThrowError(/positive integer/);
-    expect(() => pageCount(10, 2.5)).toThrowError(/positive integer/);
+    expect(() => pageCount(10, 0)).toThrow(/positive integer/);
+    expect(() => pageCount(10, -3)).toThrow(/positive integer/);
+    expect(() => pageCount(10, 2.5)).toThrow(/positive integer/);
   });
 });
 
@@ -70,16 +70,23 @@ describe('paginate', () => {
 });
 
 describe('itemsForPage', () => {
-  it('returns the requested page and clamps out-of-range requests', () => {
+  it('returns the requested page and clamps a page number past the end', () => {
     const list = items(5);
 
     expect(itemsForPage(list, 2, 2)).toEqual([3, 4]);
     expect(itemsForPage(list, 99, 2)).toEqual([5]);
-    expect(itemsForPage(list, 0, 2)).toEqual([1, 2]);
-    expect(itemsForPage(list, -5, 2)).toEqual([1, 2]);
+  });
+
+  it('throws on a page that is not a positive integer instead of returning page one (T5)', () => {
+    // `/blog/page/abc` and `/blog/page/0` are bad routes. Returning the first page
+    // renders a blank success where a 404 belongs, and the two spellings of "broken"
+    // would look like working pagination.
+    for (const page of [0, -5, 1.5, Number.NaN]) {
+      expect(() => itemsForPage(items(5), page, 2), String(page)).toThrow(/page must be a positive integer/);
+    }
   });
 
   it('validates the page size like pageCount does', () => {
-    expect(() => itemsForPage(items(5), 1, 0)).toThrowError(/positive integer/);
+    expect(() => itemsForPage(items(5), 1, 0)).toThrow(/positive integer/);
   });
 });

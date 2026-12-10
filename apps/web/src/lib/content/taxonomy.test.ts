@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { blogCategories, blogTags, postsInCategory, postsWithTag, termSlug } from './taxonomy';
+import {
+  blogCategories,
+  blogTags,
+  postsInCategory,
+  postsWithTag,
+  taxonomyHref,
+  termSlug,
+} from './taxonomy';
 import type { BlogData, BlogEntryLike } from './types';
 
 function post(id: string, data: Partial<BlogData> = {}): BlogEntryLike {
@@ -37,10 +44,18 @@ describe('termSlug', () => {
     expect(termSlug('Über')).toBe('uber');
   });
 
-  it('never returns an empty segment, so the term stays reachable', () => {
-    expect(termSlug('++')).toBe('term');
-    expect(termSlug('???')).toBe('term');
-    expect(termSlug('')).toBe('term');
+  it('gives a term with no ASCII left its own digest slug, not one shared fallback', () => {
+    // `日本語`, `Русский` and `++` all fold away to nothing. One shared `term` segment
+    // put three unrelated tags on one page labelled by a minority spelling; the digest
+    // keeps the URL ASCII and the pages distinct.
+    const translated = ['日本語', '中文', 'Русский', '++'].map((term) => termSlug(term));
+
+    expect(new Set(translated).size).toBe(4);
+    for (const slug of translated) expect(slug).toMatch(/^term-[0-9a-f]{6}$/);
+
+    // Stable across calls, and already a slug, so a page can look the term up by URL.
+    expect(termSlug('日本語')).toBe(termSlug('日本語'));
+    expect(termSlug(termSlug('日本語'))).toBe(termSlug('日本語'));
   });
 });
 
@@ -53,8 +68,14 @@ describe('blogTags', () => {
     ];
 
     expect(blogTags(entries)).toEqual([
-      { term: 'astro', slug: 'astro', count: 2, variants: ['astro'] },
-      { term: 'typescript', slug: 'typescript', count: 1, variants: ['typescript'] },
+      { term: 'astro', slug: 'astro', href: '/blog/tags/astro', count: 2, variants: ['astro'] },
+      {
+        term: 'typescript',
+        slug: 'typescript',
+        href: '/blog/tags/typescript',
+        count: 1,
+        variants: ['typescript'],
+      },
     ]);
   });
 
@@ -64,6 +85,7 @@ describe('blogTags', () => {
     expect(blogTags([post('a', { tags: ['astro', 'Astro'] })])[0]).toEqual({
       term: 'Astro',
       slug: 'astro',
+      href: '/blog/tags/astro',
       count: 1,
       variants: ['Astro', 'astro'],
     });
@@ -74,7 +96,13 @@ describe('blogTags', () => {
     // they share a page and the more used spelling becomes its label.
     const term = blogTags([post('a', { tags: ['C++'] }), post('b', { tags: ['C#'] })])[0];
 
-    expect(term).toEqual({ term: 'C#', slug: 'c', count: 2, variants: ['C#', 'C++'] });
+    expect(term).toEqual({
+      term: 'C#',
+      slug: 'c',
+      href: '/blog/tags/c',
+      count: 2,
+      variants: ['C#', 'C++'],
+    });
   });
 
   it('returns an empty list when nothing is published', () => {
@@ -91,12 +119,19 @@ describe('blogCategories', () => {
     ];
 
     expect(blogCategories(entries)).toEqual([
-      { term: 'backend', slug: 'backend', count: 1, variants: ['backend'] },
+      {
+        term: 'backend',
+        slug: 'backend',
+        href: '/blog/categories/backend',
+        count: 1,
+        variants: ['backend'],
+      },
       {
         // The two spellings tie at one use each, so the label falls back to code-unit
         // order (capitals first) rather than the runtime's locale.
         term: 'Content Pipeline',
         slug: 'content-pipeline',
+        href: '/blog/categories/content-pipeline',
         count: 2,
         variants: ['Content Pipeline', 'content-pipeline'],
       },
@@ -124,5 +159,48 @@ describe('postsWithTag and postsInCategory', () => {
 
   it('filters categories by slug too', () => {
     expect(postsInCategory(entries, 'backend').map((entry) => entry.id)).toEqual(['newer']);
+  });
+});
+
+describe('term pages', () => {
+  it('builds every href through one builder, so a route and its links cannot drift', () => {
+    expect(taxonomyHref('tags', 'astro')).toBe('/blog/tags/astro');
+    expect(taxonomyHref('categories', 'content-pipeline')).toBe('/blog/categories/content-pipeline');
+    // No trailing slash, per ADR-005.
+    expect(blogTags([post('a', { tags: ['AI & ML'] })])[0]?.href).toBe('/blog/tags/ai-ml');
+  });
+
+  it('gives two same-day posts a stable order instead of getCollection order (T2)', () => {
+    const sameDay = { tags: ['astro'], publishedAt: new Date('2026-05-01') };
+    const forwards = [post('a', sameDay), post('b', sameDay)];
+    const backwards = [post('b', sameDay), post('a', sameDay)];
+
+    expect(postsWithTag(forwards, 'astro').map((entry) => entry.id)).toEqual(['a', 'b']);
+    expect(postsWithTag(backwards, 'astro').map((entry) => entry.id)).toEqual(['a', 'b']);
+    expect(postsInCategory(forwards, 'content').map((entry) => entry.id)).toEqual(['a', 'b']);
+    expect(postsInCategory(backwards, 'content').map((entry) => entry.id)).toEqual(['a', 'b']);
+  });
+
+  it('returns the entry type it was given, so render() compiles on the result (T1)', () => {
+    // The compile-time half of this test is its type annotation: `postsWithTag` used to
+    // return `BlogEntryLike[]`, which is not assignable here — and a page handing the
+    // result to `render()` failed `astro check` with ts(2769). Reverting the generic
+    // makes this file stop compiling, which is the only way a runtime test can see it.
+    interface CollectionEntryLike extends BlogEntryLike {
+      readonly collection: 'blog';
+      readonly body: string;
+    }
+
+    const entries: CollectionEntryLike[] = [
+      { ...post('a', { tags: ['astro'] }), collection: 'blog', body: 'Body.' },
+    ];
+
+    const byTag: CollectionEntryLike[] = postsWithTag(entries, 'astro');
+    const byCategory: CollectionEntryLike[] = postsInCategory(entries, 'content');
+
+    expect(byTag).toEqual(entries);
+    expect(byCategory).toEqual(entries);
+    // Identity, not a copy: a page renders the entry object `getCollection` returned.
+    expect(byTag[0]).toBe(entries[0]);
   });
 });

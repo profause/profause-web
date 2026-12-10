@@ -161,7 +161,18 @@ describe('relatedPosts', () => {
     const entries = [entry, post('b', sameDay), post('a', sameDay), post('c', sameDay)];
 
     expect(ids(relatedPosts(entry, entries, { limit: 2 }))).toEqual(['a', 'b']);
-    expect(ids(relatedPosts(entry, entries, { limit: 0 }))).toEqual([]);
+  });
+
+  it('rejects a limit that is not a positive integer (nit)', () => {
+    // `0` used to return an empty list, which renders as "nothing in common" — the
+    // opposite of what a broken caller meant.
+    const entries = [entry, post('twin', { tags: ['astro'] })];
+
+    for (const limit of [0, -1, 1.5, Number.NaN]) {
+      expect(() => relatedPosts(entry, entries, { limit }), String(limit)).toThrow(
+        /limit must be a positive integer/,
+      );
+    }
   });
 });
 

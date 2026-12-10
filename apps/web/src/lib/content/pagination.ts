@@ -31,7 +31,7 @@ function normalizeBasePath(basePath: string): string {
 /** The href of a page, following ADR-005: `/blog`, `/blog/page/2`, no trailing slash. */
 export function paginationHref(basePath: string, page: number): string {
   const base = normalizeBasePath(basePath);
-  if (page <= 1) return base === '/' ? '/' : base;
+  if (page <= 1) return base;
 
   return `${base === '/' ? '' : base}/page/${page}`;
 }
@@ -67,13 +67,21 @@ export function paginate<T>(items: readonly T[], options: PaginateOptions): Page
   });
 }
 
-/** A single page's items, clamped: page 1 for anything below, the last page for anything above. */
+/**
+ * A single page's items. Out-of-range page *numbers* clamp — page 1 for anything below,
+ * the last page for anything above — but a value that is not a positive integer throws,
+ * because `/blog/page/abc` is a bad route rather than a request for page one: returning
+ * the first page would render a blank success where a 404 belongs (T5).
+ */
 export function itemsForPage<T>(items: readonly T[], page: number, pageSize: number): T[] {
   if (!Number.isInteger(pageSize) || pageSize < 1) {
     throw new Error(`pageSize must be a positive integer, received ${pageSize}`);
   }
+  if (!Number.isInteger(page) || page < 1) {
+    throw new Error(`page must be a positive integer, received ${page}`);
+  }
 
-  const clamped = Math.min(Math.max(1, Math.trunc(page)), pageCount(items.length, pageSize));
+  const clamped = Math.min(page, pageCount(items.length, pageSize));
 
   return items.slice((clamped - 1) * pageSize, clamped * pageSize);
 }

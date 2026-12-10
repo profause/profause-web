@@ -1,4 +1,6 @@
+import { createHash } from 'node:crypto';
 import { compareText } from './order';
+import { compareByPublishedAtDesc } from './posts';
 import type { BlogEntryLike } from './types';
 
 /**
@@ -13,9 +15,19 @@ import type { BlogEntryLike } from './types';
  *   (visible in the listing) rather than silently collapsing into an "other" bucket.
  * - Terms keep their authored spelling — `C#`, `AI & ML`, `déjà vu` — and only the URL
  *   segment is slugified, so the page title can show the term and the link can be
- *   safe. Two spellings that slugify identically (`C#` and `C++` both become `c`) are
- *   merged into one page rather than producing two routes with one path, and the most
- *   used spelling becomes the page's label.
+ *   safe. Two spellings that fold to the same ASCII slug and the same digest (`C#` and
+ *   `C++` both become `c`) are merged into one page rather than producing two routes
+ *   with one path, and the most used spelling becomes the page's label.
+ *
+ * Slugs stay ASCII: a `\p{L}` slug would give percent-encoded URLs on a site whose
+ * content is English. A term with no ASCII alphanumerics left (`日本語`, `Русский`,
+ * `++`) therefore gets `term-` plus a six-hex digest of its folded form, so unrelated
+ * non-Latin tags are three reachable pages instead of one page called `term`.
+ *
+ * Tag and category listings are **unpaginated** on purpose: a tag page shows every
+ * entry carrying it. If one ever exceeds the blog's page size, the paginated route is
+ * `/blog/tags/[tag]/page/[page]` with the same `paginate`/`paginationHref` pair the
+ * index uses — stated here so the gap is a decision rather than an oversight.
  */
 
 export interface TaxonomyTerm {
@@ -23,26 +35,47 @@ export interface TaxonomyTerm {
   term: string;
   /** The URL segment: lowercase, `[a-z0-9-]`, never empty. */
   slug: string;
+  /** The term's page, built here so no page composes `/blog/tags/…` itself. */
+  href: string;
   /** How many published entries use this term (a slug counts an entry once). */
   count: number;
   /** Every spelling that maps to this slug, most used first. */
   variants: string[];
 }
 
-/** A URL-safe segment for a term: lowercase, alphanumerics joined by single dashes. */
-export function termSlug(term: string): string {
-  const slug = term
+/** Which listing a term belongs to. */
+export type TaxonomyKind = 'tags' | 'categories';
+
+/**
+ * A term's page URL, the only place it is composed: `getStaticPaths` and every link
+ * use this, so the generated routes and the links to them cannot drift.
+ */
+export function taxonomyHref(kind: TaxonomyKind, slug: string): string {
+  return `/blog/${kind}/${slug}`;
+}
+
+/** The text a slug is built from: compatibility-decomposed, marks dropped, lowercased. */
+function foldTerm(term: string): string {
+  return term
     .normalize('NFKD')
     // Drop the combining marks NFKD split off, so `déjà` becomes `deja`.
     .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
+    .toLowerCase();
+}
 
-  // A term made entirely of punctuation — `++`, `?` — has no alphanumerics left.
-  // Folding them all to one fallback keeps such terms reachable instead of
-  // producing an empty URL segment.
-  return slug.length > 0 ? slug : 'term';
+/** A URL-safe segment for a term: lowercase, alphanumerics joined by single dashes. */
+export function termSlug(term: string): string {
+  const folded = foldTerm(term);
+  const slug = folded.replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  if (slug.length > 0) return slug;
+
+  // Nothing survived the ASCII fold: `日本語`, `Русский`, `++`, `???`. One shared
+  // `term` fallback put unrelated tags on one page, so the folded text's digest keeps
+  // them distinct while the URL stays ASCII. Already-slugged input (`term-a1b2c3`)
+  // passes through unchanged, because it has alphanumerics and takes the branch above.
+  const digest = createHash('sha256').update(folded).digest('hex').slice(0, 6);
+
+  return `term-${digest}`;
 }
 
 function termsOf(field: 'tags' | 'category') {
@@ -72,7 +105,15 @@ function collect(entries: readonly BlogEntryLike[], field: 'tags' | 'category'):
         .sort((a, b) => (b[1] === a[1] ? compareText(a[0], b[0]) : b[1] - a[1]))
         .map(([spelling]) => spelling);
 
-      return { term: variants[0] ?? slug, slug, count: bucket.ids.size, variants };
+      const kind: TaxonomyKind = field === 'tags' ? 'tags' : 'categories';
+
+      return {
+        term: variants[0] ?? slug,
+        slug,
+        href: taxonomyHref(kind, slug),
+        count: bucket.ids.size,
+        variants,
+      };
     })
     // Order readers by slug, not by label: a slug is already lowercase, so the list
     // reads alphabetically instead of capitals-first, and it stays locale-independent.
@@ -89,20 +130,28 @@ export function blogCategories(entries: readonly BlogEntryLike[]): TaxonomyTerm[
   return collect(entries, 'category');
 }
 
-/** Published entries carrying a term, newest first. Unknown slug yields an empty list. */
-export function postsWithTag(entries: readonly BlogEntryLike[], slug: string): BlogEntryLike[] {
+/**
+ * Published entries carrying a term, newest first. Unknown slug yields an empty list.
+ *
+ * Generic in the entry type, as `relatedPosts` is: a tag page hands in
+ * `CollectionEntry<'blog'>[]`, and it must get the same type back or `render()` on the
+ * result does not compile without a cast (T1).
+ */
+export function postsWithTag<T extends BlogEntryLike>(entries: readonly T[], slug: string): T[] {
   const wanted = termSlug(slug);
 
   return entries
     .filter((entry) => !entry.data.draft && entry.data.tags.some((tag) => termSlug(tag) === wanted))
-    .sort((a, b) => b.data.publishedAt.valueOf() - a.data.publishedAt.valueOf());
+    // Same tiebreak as every other listing: two posts on one day are the normal case
+    // here, because most entries carry a date-only `publishedAt` (T2).
+    .sort(compareByPublishedAtDesc);
 }
 
 /** Published entries in a category, newest first. Unknown slug yields an empty list. */
-export function postsInCategory(entries: readonly BlogEntryLike[], slug: string): BlogEntryLike[] {
+export function postsInCategory<T extends BlogEntryLike>(entries: readonly T[], slug: string): T[] {
   const wanted = termSlug(slug);
 
   return entries
     .filter((entry) => !entry.data.draft && termSlug(entry.data.category) === wanted)
-    .sort((a, b) => b.data.publishedAt.valueOf() - a.data.publishedAt.valueOf());
+    .sort(compareByPublishedAtDesc);
 }

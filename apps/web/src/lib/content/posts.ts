@@ -7,8 +7,11 @@ import type { BlogEntryLike, ProjectEntryLike } from './types';
  * one place and can be tested without rendering anything.
  */
 
-/** Newest first. `id` breaks a tie, so two runs of the build agree. */
-function compareByPublishedAtDesc(a: BlogEntryLike, b: BlogEntryLike): number {
+/**
+ * Newest first, `id` breaking a tie so two runs of the build agree. Exported because
+ * every listing orders this way and a second copy of the rule would drift.
+ */
+export function compareByPublishedAtDesc(a: BlogEntryLike, b: BlogEntryLike): number {
   const delta = b.data.publishedAt.valueOf() - a.data.publishedAt.valueOf();
 
   return delta === 0 ? compareText(a.id, b.id) : delta;
@@ -54,7 +57,7 @@ export function featuredProjects<T extends ProjectEntryLike>(entries: readonly T
 }
 
 export interface RelatedOptions {
-  /** Maximum number of entries to return. Default 3. */
+  /** Maximum number of entries to return. Default 3. Must be a positive integer. */
   limit?: number;
 }
 
@@ -74,7 +77,11 @@ export function relatedPosts<T extends BlogEntryLike>(
   options: RelatedOptions = {},
 ): T[] {
   const { limit = 3 } = options;
-  if (limit < 1) return [];
+  // Rejected rather than quietly emptied: a `limit` of `0` or `NaN` would render an
+  // empty "related" section that looks like an article with nothing in common.
+  if (!Number.isInteger(limit) || limit < 1) {
+    throw new Error(`limit must be a positive integer, received ${limit}`);
+  }
 
   const tags = new Set(entry.data.tags);
 
@@ -87,13 +94,11 @@ export function relatedPosts<T extends BlogEntryLike>(
       return { candidate, score };
     })
     .filter(({ score }) => score > 0)
-    .sort((a, b) => {
-      if (a.score !== b.score) return b.score - a.score;
-
-      const byDate = compareByPublishedAtDesc(a.candidate, b.candidate);
-
-      return byDate === 0 ? compareText(a.candidate.id, b.candidate.id) : byDate;
-    })
+    // `compareByPublishedAtDesc` already breaks its own tie by `id`, so a second
+    // comparison here could never run.
+    .sort((a, b) =>
+      a.score === b.score ? compareByPublishedAtDesc(a.candidate, b.candidate) : b.score - a.score,
+    )
     .slice(0, limit)
     .map(({ candidate }) => candidate);
 }

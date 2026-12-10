@@ -36,6 +36,24 @@ describe('reading time', () => {
     expect(readingTimeMinutes(codeBody)).toBe(2);
   });
 
+  it('counts a ~~~ fence as code too, and says indented code is out of scope', () => {
+    // `~~~` is a valid CommonMark fence that MDX renders as code, so an article using it
+    // was overstated ~2.5x on exactly the content the code rate exists for.
+    const tildes = ['~~~', words(1000), '~~~'].join('\n');
+
+    expect(readingTimeMinutes(words(1000))).toBe(5);
+    expect(readingTimeMinutes(tildes)).toBe(2);
+
+    // Out of scope, documented rather than guessed at: a four-space indented block is
+    // prose to this counter.
+    const indented = words(1000)
+      .split(' ')
+      .map((word) => `    ${word}`)
+      .join('\n');
+
+    expect(readingTimeMinutes(indented)).toBe(5);
+  });
+
   it('adds code time to prose time instead of replacing it', () => {
     // 1000 prose words (4.5 min) plus a 1000-word listing (1.4 min) rounds to 6.
     const body = words(1000) + '\n\n```ts\n' + words(1000) + '\n```\n';
