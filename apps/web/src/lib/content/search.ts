@@ -91,9 +91,7 @@ export const MAX_INDEXED_BODY = 4000;
 function indexableProse(body: string | undefined): string {
   if (body === undefined) return '';
 
-  const prose = splitFencedCode(body)
-    .prose.replace(/\s+/g, ' ')
-    .trim();
+  const prose = splitFencedCode(body).prose.replace(/\s+/g, ' ').trim();
 
   if (prose.length <= MAX_INDEXED_BODY) return prose;
 
@@ -153,7 +151,6 @@ export function buildSearchIndex({ posts, projects }: SearchSources): SearchInde
   return { version: 1, documents };
 }
 
-
 /**
  * The query's tokens, folded and deduplicated.
  *
@@ -168,7 +165,13 @@ export function buildSearchIndex({ posts, projects }: SearchSources): SearchInde
  * own copy and neither pins the other (`c++` was the drift that stayed green, F45).
  */
 export function tokens(query: string): string[] {
-  return [...new Set(fold(query).split(/[^\p{L}\p{N}+#]+/u).filter((token) => token.length > 0))];
+  return [
+    ...new Set(
+      fold(query)
+        .split(/[^\p{L}\p{N}+#]+/u)
+        .filter((token) => token.length > 0),
+    ),
+  ];
 }
 
 /**
@@ -196,7 +199,12 @@ function scoreDocument(document: SearchDocument, tokens: readonly string[]): num
     // boundaries to anchor to. Every token must appear somewhere: a query is a
     // conjunction, not a wish list, so "astro firestore" does not return every Astro
     // article when nothing mentions both.
-    if (!title.includes(token) && !terms.includes(token) && !summary.includes(token) && !body.includes(token)) {
+    if (
+      !title.includes(token) &&
+      !terms.includes(token) &&
+      !summary.includes(token) &&
+      !body.includes(token)
+    ) {
       return 0;
     }
 

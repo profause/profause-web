@@ -46,7 +46,10 @@ const validProject = {
   draft: false,
 } satisfies Record<string, unknown>;
 
-function firstIssuePath(result: { success: boolean; error?: { issues: Array<{ path: PropertyKey[] }> } }) {
+function firstIssuePath(result: {
+  success: boolean;
+  error?: { issues: Array<{ path: PropertyKey[] }> };
+}) {
   return result.error?.issues[0]?.path.join('.');
 }
 
@@ -89,7 +92,10 @@ describe('blog frontmatter', () => {
   it('accepts a date that YAML already parsed into a Date object', () => {
     // An unquoted `publishedAt: 2026-11-18` reaches the schema as a Date, a quoted
     // one as a string; both spellings have to work or the schema is a coin flip.
-    const parsed = blogFrontmatterSchema.parse({ ...validBlog, publishedAt: new Date('2026-11-18') });
+    const parsed = blogFrontmatterSchema.parse({
+      ...validBlog,
+      publishedAt: new Date('2026-11-18'),
+    });
 
     expect(parsed.publishedAt.toISOString()).toBe('2026-11-18T00:00:00.000Z');
   });
@@ -118,9 +124,9 @@ describe('blog frontmatter', () => {
   });
 
   it('enforces the documented 200-character description limit', () => {
-    expect(blogFrontmatterSchema.safeParse({ ...validBlog, description: 'x'.repeat(200) }).success).toBe(
-      true,
-    );
+    expect(
+      blogFrontmatterSchema.safeParse({ ...validBlog, description: 'x'.repeat(200) }).success,
+    ).toBe(true);
 
     const result = blogFrontmatterSchema.safeParse({ ...validBlog, description: 'x'.repeat(201) });
 
@@ -154,7 +160,11 @@ describe('blog frontmatter', () => {
     // The first version of this schema only guarded the date-only branch, so the
     // same impossible day written as a timestamp rolled to 2 March and the build
     // passed. Both time spellings YAML accepts are covered: `T` and a space.
-    for (const publishedAt of ['2026-02-30T10:00:00Z', '2026-02-30 10:00:00Z', '2026-13-45T10:00:00Z']) {
+    for (const publishedAt of [
+      '2026-02-30T10:00:00Z',
+      '2026-02-30 10:00:00Z',
+      '2026-13-45T10:00:00Z',
+    ]) {
       const result = blogFrontmatterSchema.safeParse({ ...validBlog, publishedAt });
 
       expect(result.success, `expected ${publishedAt} to be rejected`).toBe(false);
@@ -163,13 +173,19 @@ describe('blog frontmatter', () => {
   });
 
   it('accepts a date-time and keeps the time of day', () => {
-    const parsed = blogFrontmatterSchema.parse({ ...validBlog, publishedAt: '2026-11-18T10:30:00Z' });
+    const parsed = blogFrontmatterSchema.parse({
+      ...validBlog,
+      publishedAt: '2026-11-18T10:30:00Z',
+    });
 
     expect(parsed.publishedAt.toISOString()).toBe('2026-11-18T10:30:00.000Z');
   });
 
   it('accepts a space-separated date-time', () => {
-    const parsed = blogFrontmatterSchema.parse({ ...validBlog, publishedAt: '2026-11-18 10:30:00Z' });
+    const parsed = blogFrontmatterSchema.parse({
+      ...validBlog,
+      publishedAt: '2026-11-18 10:30:00Z',
+    });
 
     expect(parsed.publishedAt.toISOString()).toBe('2026-11-18T10:30:00.000Z');
   });
@@ -178,10 +194,16 @@ describe('blog frontmatter', () => {
     // The parser's production takes `{1,2}` digits for month and day, so `2026-2-30`
     // is a `Date` to it — 2 March — while a `\d{2}` shape test called the same text
     // "not a date" and left the day to V8. One character shorter, same silent shift.
-    expect(blogFrontmatterSchema.safeParse({ ...validBlog, publishedAt: '2026-2-30' }).success).toBe(false);
-    expect(blogFrontmatterSchema.safeParse({ ...validBlog, publishedAt: '2026-13-45' }).success).toBe(false);
     expect(
-      blogFrontmatterSchema.parse({ ...validBlog, publishedAt: '2026-02-3' }).publishedAt.toISOString(),
+      blogFrontmatterSchema.safeParse({ ...validBlog, publishedAt: '2026-2-30' }).success,
+    ).toBe(false);
+    expect(
+      blogFrontmatterSchema.safeParse({ ...validBlog, publishedAt: '2026-13-45' }).success,
+    ).toBe(false);
+    expect(
+      blogFrontmatterSchema
+        .parse({ ...validBlog, publishedAt: '2026-02-3' })
+        .publishedAt.toISOString(),
     ).toBe('2026-02-03T00:00:00.000Z');
   });
 
@@ -231,11 +253,13 @@ describe('blog frontmatter', () => {
 
   it('truncates fractional seconds the way the parser truncates them', () => {
     expect(
-      blogFrontmatterSchema.parse({ ...validBlog, publishedAt: '2026-11-18T10:30:00.5Z' }).publishedAt
-        .toISOString(),
+      blogFrontmatterSchema
+        .parse({ ...validBlog, publishedAt: '2026-11-18T10:30:00.5Z' })
+        .publishedAt.toISOString(),
     ).toBe('2026-11-18T10:30:00.500Z');
     expect(
-      blogFrontmatterSchema.parse({ ...validBlog, publishedAt: '2026-11-18T10:30:00.123456Z' })
+      blogFrontmatterSchema
+        .parse({ ...validBlog, publishedAt: '2026-11-18T10:30:00.123456Z' })
         .publishedAt.toISOString(),
     ).toBe('2026-11-18T10:30:00.123Z');
   });
@@ -243,20 +267,35 @@ describe('blog frontmatter', () => {
   it('accepts a date-time with a UTC offset, whose UTC day differs from the written day', () => {
     // The calendar guard has to validate the day the author wrote, not the UTC day
     // it converts to: 00:30 at +02:00 is 22:30 the previous day in UTC.
-    const parsed = blogFrontmatterSchema.parse({ ...validBlog, publishedAt: '2026-03-01T00:30:00+02:00' });
+    const parsed = blogFrontmatterSchema.parse({
+      ...validBlog,
+      publishedAt: '2026-03-01T00:30:00+02:00',
+    });
 
     expect(parsed.publishedAt.toISOString()).toBe('2026-02-28T22:30:00.000Z');
   });
 
   it('rejects a leap day that does not exist but accepts the one that does', () => {
-    expect(blogFrontmatterSchema.safeParse({ ...validBlog, publishedAt: '2026-02-29' }).success).toBe(false);
-    expect(blogFrontmatterSchema.safeParse({ ...validBlog, publishedAt: '2028-02-29' }).success).toBe(true);
-    expect(blogFrontmatterSchema.safeParse({ ...validBlog, publishedAt: '2026-04-31' }).success).toBe(false);
-    expect(blogFrontmatterSchema.safeParse({ ...validBlog, publishedAt: '2026-12-31' }).success).toBe(true);
+    expect(
+      blogFrontmatterSchema.safeParse({ ...validBlog, publishedAt: '2026-02-29' }).success,
+    ).toBe(false);
+    expect(
+      blogFrontmatterSchema.safeParse({ ...validBlog, publishedAt: '2028-02-29' }).success,
+    ).toBe(true);
+    expect(
+      blogFrontmatterSchema.safeParse({ ...validBlog, publishedAt: '2026-04-31' }).success,
+    ).toBe(false);
+    expect(
+      blogFrontmatterSchema.safeParse({ ...validBlog, publishedAt: '2026-12-31' }).success,
+    ).toBe(true);
     // The one-digit spelling is the same hole in a second shape: `2026-2-29` is a
     // `Date` to the parser (1 March), so the leap-day rule has to see it too.
-    expect(blogFrontmatterSchema.safeParse({ ...validBlog, publishedAt: '2026-2-29' }).success).toBe(false);
-    expect(blogFrontmatterSchema.safeParse({ ...validBlog, publishedAt: '2028-2-29' }).success).toBe(true);
+    expect(
+      blogFrontmatterSchema.safeParse({ ...validBlog, publishedAt: '2026-2-29' }).success,
+    ).toBe(false);
+    expect(
+      blogFrontmatterSchema.safeParse({ ...validBlog, publishedAt: '2028-2-29' }).success,
+    ).toBe(true);
   });
 
   it('rejects a bare number that coercion would have read as an epoch millisecond', () => {
@@ -310,15 +349,20 @@ describe('blog frontmatter', () => {
   });
 
   it('accepts an updatedAt on the same day as publishedAt', () => {
-    expect(blogFrontmatterSchema.safeParse({ ...validBlog, updatedAt: '2026-11-18' }).success).toBe(true);
+    expect(blogFrontmatterSchema.safeParse({ ...validBlog, updatedAt: '2026-11-18' }).success).toBe(
+      true,
+    );
   });
 
   it('accepts a site-relative cover image and an absolute http(s) one', () => {
-    expect(blogFrontmatterSchema.safeParse({ ...validBlog, coverImage: '/images/blog/a.webp' }).success).toBe(
-      true,
-    );
     expect(
-      blogFrontmatterSchema.safeParse({ ...validBlog, coverImage: 'https://cdn.example.com/a.webp' }).success,
+      blogFrontmatterSchema.safeParse({ ...validBlog, coverImage: '/images/blog/a.webp' }).success,
+    ).toBe(true);
+    expect(
+      blogFrontmatterSchema.safeParse({
+        ...validBlog,
+        coverImage: 'https://cdn.example.com/a.webp',
+      }).success,
     ).toBe(true);
   });
 
@@ -366,7 +410,10 @@ describe('blog frontmatter', () => {
     // the build stayed green with no cover image, which is indistinguishable from a
     // correct run. Zod reports the unrecognised key with an empty issue path, so the
     // message reads oddly; the failure is the point.
-    const result = blogFrontmatterSchema.safeParse({ ...validBlog, coverimage: '/images/blog/a.webp' });
+    const result = blogFrontmatterSchema.safeParse({
+      ...validBlog,
+      coverimage: '/images/blog/a.webp',
+    });
 
     expect(result.success).toBe(false);
   });
@@ -409,11 +456,15 @@ describe('project frontmatter', () => {
   });
 
   it('rejects a non-string stack entry', () => {
-    expect(projectFrontmatterSchema.safeParse({ ...validProject, stack: ['Astro', 7] }).success).toBe(false);
+    expect(
+      projectFrontmatterSchema.safeParse({ ...validProject, stack: ['Astro', 7] }).success,
+    ).toBe(false);
   });
 
   it('rejects a quoted featured flag', () => {
-    expect(projectFrontmatterSchema.safeParse({ ...validProject, featured: 'yes' }).success).toBe(false);
+    expect(projectFrontmatterSchema.safeParse({ ...validProject, featured: 'yes' }).success).toBe(
+      false,
+    );
   });
 
   it('accepts http(s) repository and live URLs and rejects every other scheme', () => {
@@ -450,7 +501,8 @@ describe('project frontmatter', () => {
       'HTTPS://EXAMPLE.COM/UPPER',
     ]) {
       expect(
-        projectFrontmatterSchema.safeParse({ ...validProject, repoUrl: value, liveUrl: value }).success,
+        projectFrontmatterSchema.safeParse({ ...validProject, repoUrl: value, liveUrl: value })
+          .success,
         `expected ${value} to be accepted`,
       ).toBe(true);
     }
@@ -475,13 +527,17 @@ describe('project frontmatter', () => {
       for (const field of ['repoUrl', 'liveUrl'] as const) {
         const result = projectFrontmatterSchema.safeParse({ ...validProject, [field]: value });
 
-        expect(result.success, `expected ${field} ${JSON.stringify(value)} to be rejected`).toBe(false);
+        expect(result.success, `expected ${field} ${JSON.stringify(value)} to be rejected`).toBe(
+          false,
+        );
         expect(firstIssuePath(result), `${field} ${JSON.stringify(value)}`).toBe(field);
       }
     }
 
     // A number is the other shape YAML hands over: `repoUrl: 2026` is a number, not text.
-    expect(projectFrontmatterSchema.safeParse({ ...validProject, repoUrl: 2026 }).success).toBe(false);
+    expect(projectFrontmatterSchema.safeParse({ ...validProject, repoUrl: 2026 }).success).toBe(
+      false,
+    );
   });
 
   it('keeps both links on the parsed entry, which is what the detail page reads (P3-03)', () => {
@@ -510,7 +566,9 @@ describe('project frontmatter', () => {
   });
 
   it('accepts an endDate on the same day as startDate', () => {
-    expect(projectFrontmatterSchema.safeParse({ ...validProject, endDate: '2026-03-01' }).success).toBe(true);
+    expect(
+      projectFrontmatterSchema.safeParse({ ...validProject, endDate: '2026-03-01' }).success,
+    ).toBe(true);
   });
 
   it('rejects a project with an empty stack (D6)', () => {
@@ -520,9 +578,9 @@ describe('project frontmatter', () => {
   });
 
   it('rejects an unknown frontmatter key instead of dropping it silently (D5)', () => {
-    expect(projectFrontmatterSchema.safeParse({ ...validProject, repourl: 'https://x.test' }).success).toBe(
-      false,
-    );
+    expect(
+      projectFrontmatterSchema.safeParse({ ...validProject, repourl: 'https://x.test' }).success,
+    ).toBe(false);
   });
 
   it('produces the documented output type', () => {
@@ -657,7 +715,9 @@ describe('YAML timestamp dialect', () => {
       return resolved.slice(0, resolved.lastIndexOf(marker) + marker.length);
     };
 
-    expect(installRoot('@astrojs/internal-helpers/frontmatter')).toBe(installRoot('astro/package.json'));
+    expect(installRoot('@astrojs/internal-helpers/frontmatter')).toBe(
+      installRoot('astro/package.json'),
+    );
     // `frontmatter.ts` walks the tree with `yaml` directly, so that copy has to be the
     // one Astro's helper uses, not a second install.
     expect(installRoot('yaml')).toBe(installRoot('@astrojs/internal-helpers/frontmatter'));
@@ -666,10 +726,18 @@ describe('YAML timestamp dialect', () => {
       readFileSync(join(dirname(dirname(require.resolve('yaml'))), 'package.json'), 'utf8'),
     ) as { version: string };
     const helpersPackage = JSON.parse(
-      readFileSync(join(dirname(dirname(require.resolve('@astrojs/internal-helpers/frontmatter'))), 'package.json'), 'utf8'),
+      readFileSync(
+        join(
+          dirname(dirname(require.resolve('@astrojs/internal-helpers/frontmatter'))),
+          'package.json',
+        ),
+        'utf8',
+      ),
     ) as { dependencies: Record<string, string> };
 
-    expect(helpersPackage.dependencies.yaml).toContain(yamlPackage.version.split('.').slice(0, 2).join('.'));
+    expect(helpersPackage.dependencies.yaml).toContain(
+      yamlPackage.version.split('.').slice(0, 2).join('.'),
+    );
 
     const astroPackage = require('astro/package.json') as { dependencies: Record<string, string> };
     const helperRoot = dirname(dirname(require.resolve('@astrojs/internal-helpers/frontmatter')));
@@ -711,7 +779,9 @@ describe('YAML timestamp dialect', () => {
       if (ours === undefined) return [];
       if (ours.getTime() === parsed.getTime()) return [];
 
-      return [`${JSON.stringify(row)}: this module ${ours.toISOString()}, parser ${parsed.toISOString()}`];
+      return [
+        `${JSON.stringify(row)}: this module ${ours.toISOString()}, parser ${parsed.toISOString()}`,
+      ];
     });
 
     expect(mismatches).toEqual([]);

@@ -82,7 +82,9 @@ describe('itemsForPage', () => {
     // renders a blank success where a 404 belongs, and the two spellings of "broken"
     // would look like working pagination.
     for (const page of [0, -5, 1.5, Number.NaN]) {
-      expect(() => itemsForPage(items(5), page, 2), String(page)).toThrow(/page must be a positive integer/);
+      expect(() => itemsForPage(items(5), page, 2), String(page)).toThrow(
+        /page must be a positive integer/,
+      );
     }
   });
 
