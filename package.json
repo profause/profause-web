@@ -11,12 +11,14 @@
   },
   "workspaces": [
     "apps/*",
-    "packages/*"
+    "packages/*",
+    "tools/*"
   ],
   "scripts": {
     "dev": "npm run dev -w apps/web",
     "build": "npm run build -w @profause-web/shared && npm run build -w apps/web && npm run build -w apps/functions",
     "build:shared": "npm run build -w @profause-web/shared",
+    "editorial": "npm run editorial -w tools/editorial",
     "precheck": "npm run build:shared",
     "check": "npm run check -w @profause-web/shared && npm run check -w apps/web && npm run check -w apps/functions",
     "lint": "eslint .",
