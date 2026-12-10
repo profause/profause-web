@@ -45,9 +45,40 @@ share the same check.
 | `npm run lint`                            | ESLint (flat config, typescript-eslint)                                             |
 | `npm run format` / `npm run format:check` | Prettier write / verify                                                             |
 | `npm test`                                | Vitest in every workspace                                                           |
-| `npm run verify`                          | `format:check` + `lint` + `check` + `test` + `build` — the gate for a branch        |
+| `npm run verify`                          | `format:check` + `lint` + `check` + `test` + `build` + `render-gate` — the gate     |
+| `npm -w apps/web run render-gate`         | Two builds: every entry must render, and a deliberately broken probe must not       |
+| `npm -w apps/web run check:browser`       | axe, keyboard, responsive, theme and links in a real browser — see below            |
 
 Run a single workspace with `-w`, for example `npm -w apps/web run build`.
+
+### Render gate
+
+`npm -w apps/web run render-gate` is the last step of `npm run verify`. It deletes
+`apps/web/node_modules/.astro` first, because Astro memoises content validation there and a stale
+store can make a broken entry look fine; then it builds with the real content, checks the output with
+`apps/web/scripts/verify/build.mjs`, and builds a second time with a probe entry whose MDX body is
+broken. The point of the second build is the failure: it must exit non-zero, inside the MDX transform,
+naming `zz-render-gate-probe.mdx:<line>:<column>`. The probe is removed afterwards and the gate fails
+if the working tree differs from what it found.
+
+### Browser checks
+
+`npm -w apps/web run check:browser` runs the five scripts in `apps/web/scripts/verify/` against the
+built site in a real browser — axe in both colour schemes, keyboard navigation, responsive layout at
+320/375/768/1280 px, the theme toggle, and every internal link — and prints one PASS/FAIL line per
+assertion.
+
+```bash
+npx playwright install chromium   # once per machine or CI image; Chromium is the only browser driven
+npm run build                     # it serves dist, it does not build it
+npm -w apps/web run check:browser # optional: name routes, e.g. -- /blog/tags/typescript
+```
+
+It needs **port 5599** (it serves `apps/web/dist` with `astro preview` on `localhost`, not
+`127.0.0.1`, and fails fast if something already answers there). Measured here: **about 21 seconds**
+end to end, 20 routes, 188 assertions and one deliberate `SKIP` — the `/about/` trailing-slash
+redirect belongs to `firebase.json`, not to the app. It is **not** part of `npm run verify`, which has
+to run hermetically on a machine with no browser installed.
 
 ## Environment
 
