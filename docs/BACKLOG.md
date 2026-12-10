@@ -9,13 +9,15 @@ Every task below is independently verifiable. A task is **Done** only when its a
 |---|---|---|---|
 | L0 | Lead: architecture, contracts, integration, merge approval | Me | profause-squad |
 | L1 | Foundation: Astro/TS/Tailwind/monorepo/shared package | SWE | profause-squad |
-| L2 | Frontend: pages, layouts, components, themes, SEO | lane agent, created at Phase 2 unblock (SWE until then) | profause-squad |
-| L3 | Content: MDX, content collections, Keystatic | lane agent, created at Phase 3 unblock | profause-squad |
+| L2 | Frontend: pages, layouts, components, themes, SEO | Frontend (created 2026-12-10) | profause-squad |
+| L3 | Content: MDX, content collections, Keystatic | Content (created 2026-12-10) | profause-squad |
 | L4 | Firebase: Auth, Firestore, Storage, rules, admin dashboard | lane agent, created at Phase 4 unblock | profause-squad |
 | L5 | News: RSS ingestion, dedupe, classification, editorial actions | lane agent, created at Phase 5 unblock (needs L4 contracts) | profause-squad |
 | L6 | CI/CD, deploy, release validation | SWE + Code-reviewer, supervised by Me | profause-squad |
 
 Review is never done by the author of the change. Code-reviewer reviews lane work; for Code-reviewer's own output, Me reviews.
+
+Staffing, decided by the owner 2026-12-10: each unblocked lane gets a dedicated agent rather than sharing SWE. Frontend owns L2, Content owns L3, SWE keeps L1 and L6; L4 and L5 agents are created when their phase unblocks (L5 needs L4's contracts).
 
 ## 2. Phase 0 — done by the lead (this session)
 
@@ -137,12 +139,13 @@ Depends on: P4-02/04 contracts accepted and ADR approval of the news schema. Own
 
 ## 9. Owner decisions needed (blocking later phases, not Phase 1)
 
-1. **Firebase project**: existing project id, or create one? Functions require the Blaze plan. Which Google account owns it?
+1. **Firebase project** — **answered 2026-12-10**: existing project `profause-web` (project number `529026543852`), already carrying one web app (`1:529026543852:web:6064622efd0a3430f935c9`, display name `web`). The Firebase CLI on this machine is authenticated as `profause@gmail.com`, which sees the project. **Still open:** billing — the Blaze plan and the account that owns it were not confirmed, and Functions deploy (P6-03) and its service account need it.
 2. **GitHub repository**: where should `profause-web` live (owner/name, public or private)? Needed for Keystatic GitHub mode, CI and the deploy dispatch.
 3. **Sign-in method** for the admin: Google account or email/password? Which email(s) are administrators?
 4. **Keystatic in production**: local-only editing plus git (ADR-001 default), SSR-hosted Keystatic, or Keystatic Cloud? Local-only needs no extra infrastructure but means editing MDX on this machine, not in the deployed browser.
 5. **News freshness tolerance**: nightly rebuild (static, SEO-friendly, up to ~24 h delay) or client-side fetch (instant, weaker SEO)? ADR-002 default is nightly + publish dispatch.
-6. **Domain for `site`**: which absolute URL is canonical (apex vs `www`, and which hostname)? Astro's `site` is unset, so no canonical URL or `og:url` can be generated — P2-08 is blocked on this, and Phase 2 ships without an answer only by leaving canonicals out.
+6. **Domain for `site`** — **answered 2026-12-10**: apex `profause.online`. `site: 'https://profause.online'` (no `www`), so canonicals, `og:url` and the sitemap use the apex with `https`, and hosting redirects the `www` and `.html` forms to it. P2-08 is unblocked.
+7. **Still unanswered, not blocking Phase 2/3:** sign-in method and admin emails (P4-01), GitHub repository destination (decision 2), Keystatic in production (decision 4), news freshness (decision 5 — ADR-002 default applies unless overruled).
 
 ## 10. Task report format (required from every agent)
 
@@ -165,8 +168,8 @@ Remaining work:
 |---|---|---|
 | P0-01…P0-05 | Me | done |
 | P1-01…P1-09 | SWE | done — merged `4e644f5` (2026-12-10) |
-| P2-01…P2-09 | L2 | unblocked 2026-12-10, lane not yet dispatched |
-| P3-01…P3-07 | L3 | unblocked 2026-12-10, lane not yet dispatched |
-| P4-01…P4-07 | L4 | ready on code, still needs decisions 1,3 |
+| P2-01…P2-09 | L2 (Frontend) | dispatched 2026-12-10 — branch `feat/phase2-public-site` |
+| P3-01…P3-07 | L3 (Content) | dispatched 2026-12-10 — branch `feat/phase3-content` |
+| P4-01…P4-07 | L4 | ready on code, still needs decision 3 (sign-in) and the Blaze confirmation from decision 1 |
 | P5-01…P5-08 | L5 | blocked on P4 contracts |
 | P6-01…P6-08 | L6 | blocked on P1 gate + decisions 1,2 |

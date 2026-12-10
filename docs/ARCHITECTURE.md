@@ -198,7 +198,7 @@ format: 'directory'  dist/probe/index.html        Astro.url.pathname → /probe
 
 `/probe.html` is a URL hosting answers with a 301, so every canonical, `og:url`, breadcrumb or `aria-current` comparison derived from `Astro.url` would have pointed at a redirect, and `/blog` vs `/blog.html` comparisons would never match. Nothing consumed it in Phase 1, which is why the gate passed. `format: 'directory'` keeps the same public URL table *and* makes `Astro.url` the served URL, so the rule four lanes depend on is enforced by configuration rather than remembered. Astro emits no warning or error for `trailingSlash: 'never'` with `format: 'directory'`.
 
-**`site` is unset, so `Astro.url.href` is `http://localhost:4321/…` at build time.** Canonical URLs and `og:url` therefore cannot be written until `site` is configured; P2-08 owns that and it needs the domain from the owner. Until then no page may derive a canonical from `Astro.url`.
+**`site` is `https://profause.online` (owner decision, 2026-12-10: apex).** P2-08 sets it in `apps/web/astro.config.*` and every canonical, `og:url` and sitemap entry derives from it; no page may derive a canonical from `Astro.url` alone, because `site` is what makes `Astro.url.href` absolute. `www.profause.online` and `.html` forms must redirect to the apex at the hosting layer — a canonical that points at a redirect is the F-series defect again.
 
 Any future route that needs its own URL convention must keep the hosting pair and the Astro emit format in agreement.
 **Hosting emulator port:** `firebase.json` sets `hosting.port: 5050` because macOS AirPlay Receiver listens on 5000, which makes the default emulator port unusable on the owner's machine.
