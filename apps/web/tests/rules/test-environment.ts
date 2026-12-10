@@ -49,7 +49,7 @@ export async function startTestEnvironment(
  * network error, a missing document or an emulator misconfiguration is a broken
  * test, not proof that the rule works.
  */
-export async function expectDenied(request: Promise<unknown>): Promise<unknown> {
+export async function expectDenied(request: PromiseLike<unknown>): Promise<unknown> {
   try {
     await request;
   } catch (error) {
