@@ -25,7 +25,11 @@ const PAIRS: { readonly a: string; readonly b: string; readonly what: string }[]
   { a: 'Straße', b: 'straße', what: 'the capital eszett against the lowercase' },
   { a: 'DEJA VU', b: 'déjà vu', what: 'shouted ASCII against the accented spelling' },
   { a: 'ﬁle', b: 'file', what: 'the ﬁ ligature against the two letters NFKD splits it into' },
-  { a: 'İstanbul', b: 'istanbul', what: 'Turkish dotted capital I (U+0130 → I + U+0307) against plain ASCII' },
+  {
+    a: 'İstanbul',
+    b: 'istanbul',
+    what: 'Turkish dotted capital I (U+0130 → I + U+0307) against plain ASCII',
+  },
   { a: '日本語', b: '日本語 ', what: 'a trailing space in a term that has no ASCII at all' },
 ];
 
@@ -52,7 +56,10 @@ describe('the fold both consumers use', () => {
       const slugA = termSlug(a);
       const slugB = termSlug(b);
 
-      expect(slugA, `${what}: ${JSON.stringify(a)} and ${JSON.stringify(b)} must share a tag page`).toBe(slugB);
+      expect(
+        slugA,
+        `${what}: ${JSON.stringify(a)} and ${JSON.stringify(b)} must share a tag page`,
+      ).toBe(slugB);
 
       // One entry per pair, indexed and titled with one spelling; the query is the other.
       // A fold that drifted in the search module alone would still fail this line, which

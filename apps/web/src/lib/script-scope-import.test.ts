@@ -162,7 +162,9 @@ describe('script scope', () => {
     expect(gone.get('no script tag loads from another origin')?.ok).toBe(true);
     expect(gone.get('no firebase in emitted script')?.ok).toBe(true);
     expect(gone.get('every script src resolves to an emitted file')?.ok).toBe(false);
-    expect(gone.get('every script src resolves to an emitted file')?.detail).toContain('dist has no _astro/probe-src.js');
+    expect(gone.get('every script src resolves to an emitted file')?.detail).toContain(
+      'dist has no _astro/probe-src.js',
+    );
   });
 
   it('treats a relative src as same-origin when it resolves to an emitted file', () => {

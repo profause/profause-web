@@ -91,9 +91,15 @@ describe('publishedPosts', () => {
 describe('publishedProjects', () => {
   it('puts featured projects first, then the most recent', () => {
     const entries = [
-      project('finished-old', { startDate: new Date('2025-01-01'), endDate: new Date('2025-06-01') }),
+      project('finished-old', {
+        startDate: new Date('2025-01-01'),
+        endDate: new Date('2025-06-01'),
+      }),
       project('featured', { featured: true, startDate: new Date('2024-01-01') }),
-      project('finished-new', { startDate: new Date('2026-01-01'), endDate: new Date('2026-02-01') }),
+      project('finished-new', {
+        startDate: new Date('2026-01-01'),
+        endDate: new Date('2026-02-01'),
+      }),
     ];
 
     expect(ids(publishedProjects(entries))).toEqual(['featured', 'finished-new', 'finished-old']);
