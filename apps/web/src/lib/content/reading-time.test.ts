@@ -144,6 +144,47 @@ describe('reading time', () => {
     expect(readingTime({ body: words(1100) })).toEqual({ minutes: 5, label: '5 min read' });
   });
 
+  it('counts a CRLF body\'s fences as fences (F22)', () => {
+    // A file written with CRLF line endings left a trailing `\r` on every line, which
+    // `OPENS_FENCE` cannot match, so the body had no fences at all: measured, the same
+    // 1000-word listing read 5 min with `\r\n` and 2 min with `\n`. Nothing normalises
+    // line endings — the repository has no `.gitattributes` — so the wrong badge would
+    // publish with exit 0. Both numbers are asserted here: the fixed one and the one the
+    // broken split produces, so the difference is on the record rather than in a memory.
+    const body = ['```ts', words(1000), '```'].join('\r\n');
+
+    // Both numbers, printed whichever way the assertion goes: the splitter as it ships,
+    // and the same body read the pre-fix way (`split('\n')`). Under that split no opening
+    // line matches — each ends in `\r` — so the listing's opener and its words become
+    // prose, and only the final line (no trailing `\r`, so it does match) is read as code.
+    const brokenLines = body.split('\n');
+    const brokenProseWords = brokenLines.slice(0, 2).join(' ').trim().split(/\s+/).length;
+    const diagnosis = `CRLF body: ${proseWords(body)} prose words and ${readingTimeMinutes(body)} min as it ships, ${brokenProseWords} prose words and ${Math.ceil(brokenProseWords / WORDS_PER_MINUTE)} min under \`split('\\n')\``;
+
+    expect(brokenLines[0]).toBe('```ts\r');
+    expect(brokenProseWords).toBe(1001);
+    expect(proseWords(body), diagnosis).toBe(0);
+    expect(readingTimeMinutes(body), diagnosis).toBe(2);
+    // The badge the broken split published: every word at the prose rate.
+    expect(Math.ceil(brokenProseWords / WORDS_PER_MINUTE)).toBe(5);
+  });
+
+  it('does not open a fence on a backtick info string, which the renderer does not (F22)', () => {
+    // A backtick fence's info string may not contain a backtick: this line is a paragraph
+    // to the renderer — measured on the built page, which emitted
+    // `<p>``` <code>a</code> …</p>` — so the words below it are prose, not code.
+    const body = ['``` `a`', words(1000)].join('\n');
+
+    expect(proseWords(body)).toBe(1002);
+    expect(readingTimeMinutes(body)).toBe(5);
+
+    // The control that keeps the clause honest: a tilde fence has no such restriction, so
+    // the same line written with tildes is a fence and its content is code.
+    const tildes = ['~~~ `a`', words(1000), '~~~'].join('\n');
+
+    expect(proseWords(tildes)).toBe(0);
+  });
+
   it('keeps the three published badges at 3 / 4 / 3 minutes (F20 regression)', () => {
     // The rule must not change how an ordinary fence is read. These are the shipped
     // bodies, not a fixture, and the assertion is the minutes the helper returns — the

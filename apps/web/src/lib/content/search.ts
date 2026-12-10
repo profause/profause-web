@@ -71,6 +71,9 @@ function hrefFor(kind: SearchDocument['kind'], id: string): string {
  * quick, and the cost is stated rather than hidden: a term that appears only in the
  * last part of a very long article is not found by search. 4000 characters is longer
  * than most of these articles' prose, so in practice the limit binds on future writing.
+ * The cap measures **prose only once the fence rule holds**: before the splitter learned
+ * to read CRLF, a Windows-written entry was capped on its code, which collapsed the
+ * stored body to the length of its listing (F22).
  */
 export const MAX_INDEXED_BODY = 4000;
 

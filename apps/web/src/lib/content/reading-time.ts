@@ -61,23 +61,42 @@ interface OpenFence {
  * `reading-time.test.ts` and by the control that removes it, so a future "simplification"
  * into one pattern fails a named test instead of quietly moving a badge.
  *
- * One shape stays out of scope and one is out of reach: a four-space indented code block
- * is prose to this counter, and a fence inside a blockquote (`> ```) is not seen, because
- * its line starts with `>`. This is not a Markdown parser — but it follows the renderer's
- * fence rules, so the badge describes the document a reader actually gets.
+ * What it does **not** claim: this is not a Markdown parser. Three shapes are out of
+ * scope, each for a stated reason, and every one of them errs towards counting text as
+ * prose rather than as code:
+ *
+ * - a four-space indented code block is prose, because the rule only looks for fences;
+ * - a fence inside a blockquote (`> ```) is not seen, because its line starts with `>`;
+ * - a fence whose indentation is past the list item that owns it is still a fence here,
+ *   where CommonMark would close the item — the direction that keeps the fence found.
+ *
+ * Everything the rule does claim was measured against the renderer: the four-backtick
+ * block, the list-indented fence, the stray `~~~`, the info string on a closer, the
+ * backtick info string that is not a fence, an unclosed fence running to the end, and
+ * CRLF line endings. Where a clause and the renderer disagreed, the clause changed.
  */
 export function splitFencedCode(body: string): { prose: string; code: string } {
   const prose: string[] = [];
   const code: string[] = [];
   let open: OpenFence | undefined;
 
-  for (const line of body.split('\n')) {
+  // `\r?\n`, not `\n`: a CRLF body leaves a trailing `\r` on every line, which
+  // `OPENS_FENCE` cannot match (`$` without `m` is end of input, and `.` does not match
+  // `\r`), so a CRLF file would have no fences at all and its code would bill at the
+  // prose rate — measured at 2 min against 5 min for the same bytes (F22).
+  for (const line of body.split(/\r?\n/)) {
     const fence = OPENS_FENCE.exec(line);
-    const run = fence?.[1];
     const rest = fence?.[2] ?? '';
+    const run = fence?.[1];
 
     if (open === undefined) {
-      if (run === undefined) {
+      // A backtick fence's info string may not contain a backtick: ```` ``` `a` ```` is a
+      // paragraph to the renderer — measured on the built page, which emitted
+      // `<p>``` <code>a</code> …</p>` — so it is prose here too. A tilde fence has no
+      // such restriction.
+      const isFence = run !== undefined && !(run.charAt(0) === '`' && rest.includes('`'));
+
+      if (!isFence) {
         prose.push(line);
         continue;
       }

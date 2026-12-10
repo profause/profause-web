@@ -109,6 +109,30 @@ describe('buildSearchIndex', () => {
     expect(titles(searchIndex(withCode, 'prose'))).toEqual(['A listing']);
   });
 
+  it('inherits the fence rule for a CRLF entry, so its code stays out of the index (F22)', () => {
+    // The index stores `splitFencedCode(body).prose`, so the splitter's line-ending bug
+    // was this module's bug too: measured at d4c15d7, a CRLF entry stored its whole
+    // listing as prose — the index matched `secretTokenAlpha` and spent the body cap on
+    // code. This row asserts the stored body rather than the splitter, because the point
+    // is that the second consumer inherited the fix instead of needing its own.
+    const crlf = buildSearchIndex({
+      posts: [
+        post(
+          'crlf',
+          { title: 'A listing written on Windows' },
+          'prose before the listing\r\n\r\n```ts\r\nsecretTokenAlpha() and secretTokenBeta()\r\n```\r\n\r\nprose after the listing\r\n',
+        ),
+      ],
+      projects: [],
+    });
+    const body = crlf.documents[0]?.body ?? '';
+
+    expect(body).toBe('prose before the listing prose after the listing');
+    expect(body).not.toContain('secretTokenAlpha');
+    expect(searchIndex(crlf, 'secretTokenAlpha')).toEqual([]);
+    expect(titles(searchIndex(crlf, 'listing'))).toEqual(['A listing written on Windows']);
+  });
+
   it('caps the body it stores and says which cost that is', () => {
     // Measured: 15 kB of JSON for the five shipped entries, so an uncapped body grows the
     // payload linearly. The cap is a documented limit, not an accident — a term that
