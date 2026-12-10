@@ -1,0 +1,36 @@
+---
+/**
+ * 404 page (P2-05).
+ *
+ * `build.format: 'directory'` normally emits `route/index.html`, but Astro
+ * special-cases the `404` route and writes `dist/404.html`, which is the file Firebase
+ * Hosting serves for an unknown path. `scripts/verify/routes.mjs` checks the response
+ * status of an unknown route in the hosting emulator, so the file name and the
+ * serving behaviour are both covered.
+ */
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { NAV_ITEMS } from '../lib/nav';
+---
+
+<BaseLayout title="Page not found" description="That page does not exist on this site.">
+  <h1 class="text-3xl font-semibold tracking-tight sm:text-4xl">Page not found</h1>
+  <p class="text-ink-muted mt-4 max-w-prose text-lg">
+    The address you followed does not exist here. It may have been renamed, or the link may have
+    a typo in it.
+  </p>
+
+  <nav class="mt-8" aria-label="Suggested pages">
+    <ul class="m-0 flex list-none flex-wrap gap-3 p-0 text-sm">
+      <li><a href="/" class="no-underline hover:underline">Home</a></li>
+      {
+        NAV_ITEMS.map((item) => (
+          <li>
+            <a href={item.href} class="no-underline hover:underline">
+              {item.label}
+            </a>
+          </li>
+        ))
+      }
+    </ul>
+  </nav>
+</BaseLayout>

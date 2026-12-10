@@ -1,8 +1,49 @@
 ---
+/**
+ * Projects index (P2-05). Drafts are excluded before rendering, so a draft has no
+ * listing entry and no detail page; each card links to its detail route.
+ *
+ * Filtering and ordering are inline pending `src/lib/content/**` (L3, P3-02).
+ */
+import { getCollection } from 'astro:content';
+import ProjectCard from '../../components/ProjectCard.astro';
 import BaseLayout from '../../layouts/BaseLayout.astro';
+
+const projects = (await getCollection('projects'))
+  .filter((entry) => entry.data.draft !== true)
+  .sort((a, b) => {
+    const featured = Number(b.data.featured) - Number(a.data.featured);
+    return featured !== 0 ? featured : b.data.startDate.getTime() - a.data.startDate.getTime();
+  });
 ---
 
-<BaseLayout title="Projects" description="Things built, with the reasoning behind them.">
-  <h1 class="text-3xl font-semibold tracking-tight">Projects</h1>
-  <p class="text-ink-muted mt-4 max-w-prose">The index and detail pages land in P2-05.</p>
+<BaseLayout
+  title="Projects"
+  description="Things I built, the constraint that shaped each one, and what it cost."
+>
+  <h1 class="text-3xl font-semibold tracking-tight sm:text-4xl">Projects</h1>
+  <p class="text-ink-muted mt-4 max-w-prose text-lg">
+    Each write-up states the constraint that shaped the build, not just the stack.
+  </p>
+
+  {
+    projects.length === 0 ? (
+      <p class="text-ink-muted mt-10 max-w-prose">No projects published yet.</p>
+    ) : (
+      <ul class="m-0 mt-8 grid list-none gap-4 p-0 sm:grid-cols-2">
+        {projects.map((entry) => (
+          <li>
+            <ProjectCard
+              title={entry.data.title}
+              summary={entry.data.summary}
+              stack={entry.data.stack}
+              href={`/projects/${entry.id}`}
+              repoUrl={entry.data.repoUrl}
+              liveUrl={entry.data.liveUrl}
+            />
+          </li>
+        ))}
+      </ul>
+    )
+  }
 </BaseLayout>

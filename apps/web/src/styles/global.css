@@ -105,3 +105,130 @@
     display: block;
   }
 }
+
+/*
+ * Article typography (P2-06). Author-written MDX is not scoped to a component, so
+ * these rules target `.prose` in the global stylesheet — a scoped `<style>` block in
+ * `Prose.astro` would miss every element the author wrote.
+ */
+.prose {
+  max-width: var(--app-measure);
+  color: var(--app-ink);
+}
+
+.prose > :first-child {
+  margin-top: 0;
+}
+
+.prose p,
+.prose ul,
+.prose ol,
+.prose blockquote,
+.prose table,
+.prose pre {
+  margin: 1.25em 0;
+}
+
+.prose :is(h2, h3, h4) {
+  margin: 2em 0 0.5em;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+  scroll-margin-top: 2rem;
+}
+
+.prose h2 {
+  font-size: 1.5rem;
+}
+
+.prose h3 {
+  font-size: 1.25rem;
+}
+
+.prose h4 {
+  font-size: 1.0625rem;
+}
+
+.prose :is(ul, ol) {
+  padding-inline-start: 1.4em;
+}
+
+.prose li {
+  margin: 0.35em 0;
+}
+
+.prose li::marker {
+  color: var(--app-ink-muted);
+}
+
+.prose a {
+  color: var(--app-accent);
+  text-underline-offset: 0.2em;
+}
+
+.prose a:hover {
+  color: var(--app-accent-hover);
+}
+
+.prose blockquote {
+  padding-inline-start: 1rem;
+  border-inline-start: 3px solid var(--app-border-strong);
+  color: var(--app-ink-muted);
+  font-style: italic;
+}
+
+.prose :not(pre) > code {
+  padding: 0.15em 0.35em;
+  border-radius: var(--app-radius-sm);
+  background-color: var(--app-surface-sunken);
+  border: 1px solid var(--app-border);
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+}
+
+.prose pre {
+  padding: 1rem;
+  overflow-x: auto;
+  border-radius: var(--app-radius);
+  border: 1px solid var(--app-border);
+  background-color: var(--app-surface-sunken);
+  font-family: var(--font-mono);
+  font-size: 0.875rem;
+  line-height: 1.6;
+}
+
+.prose pre code {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: inherit;
+}
+
+.prose hr {
+  margin: 2.5em 0;
+  border: 0;
+  border-top: 1px solid var(--app-border);
+}
+
+.prose img {
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--app-radius);
+}
+
+.prose table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9375rem;
+}
+
+.prose :is(th, td) {
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--app-border);
+  text-align: start;
+}
+
+.prose th {
+  background-color: var(--app-surface);
+  font-weight: 600;
+}

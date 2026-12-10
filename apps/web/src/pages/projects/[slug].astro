@@ -1,0 +1,85 @@
+---
+/**
+ * Project detail (P2-05). One static page per non-draft entry: `getStaticPaths`
+ * filters drafts out, so a draft has no route at all and requests for it reach the
+ * 404 page instead of rendering unpublished work.
+ *
+ * Rendered from MDX with `render(entry)`, so the write-up is the source of truth and
+ * the page adds only metadata around it.
+ */
+import { getCollection, render } from 'astro:content';
+import type { GetStaticPaths } from 'astro';
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import Prose from '../../components/Prose.astro';
+import { formatDate, toDateAttribute } from '../../lib/format';
+import { safeExternalUrl } from '../../lib/news';
+
+export const getStaticPaths = (async () => {
+  const projects = (await getCollection('projects')).filter((entry) => entry.data.draft !== true);
+  return projects.map((entry) => ({ params: { slug: entry.id }, props: { entry } }));
+}) satisfies GetStaticPaths;
+
+const { entry } = Astro.props;
+const { Content } = await render(entry);
+const repo = safeExternalUrl(entry.data.repoUrl);
+const live = safeExternalUrl(entry.data.liveUrl);
+const period =
+  entry.data.endDate === undefined
+    ? `${formatDate(entry.data.startDate)} — present`
+    : `${formatDate(entry.data.startDate)} — ${formatDate(entry.data.endDate)}`;
+---
+
+<BaseLayout title={entry.data.title} description={entry.data.summary}>
+  <article>
+    <header class="max-w-prose">
+      <h1 class="text-3xl font-semibold tracking-tight sm:text-4xl">{entry.data.title}</h1>
+      <p class="text-ink-muted mt-3 text-lg">{entry.data.summary}</p>
+      <p class="text-ink-muted mt-3 flex flex-wrap items-center gap-2 text-sm">
+        <time datetime={toDateAttribute(entry.data.startDate)}>{period}</time>
+        {
+          entry.data.featured && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span>Featured</span>
+            </>
+          )
+        }
+      </p>
+      {
+        entry.data.stack.length > 0 && (
+          <ul class="m-0 mt-4 flex list-none flex-wrap gap-1 p-0 text-xs">
+            {entry.data.stack.map((item) => (
+              <li class="border-border text-ink-muted rounded-full border px-2 py-0.5">{item}</li>
+            ))}
+          </ul>
+        )
+      }
+      {
+        (repo !== null || live !== null) && (
+          <p class="mt-4 flex flex-wrap gap-4 text-sm">
+            {live !== null && (
+              <a href={live} rel="noopener noreferrer" class="no-underline hover:underline">
+                Live site
+              </a>
+            )}
+            {repo !== null && (
+              <a href={repo} rel="noopener noreferrer" class="no-underline hover:underline">
+                Source
+              </a>
+            )}
+          </p>
+        )
+      }
+    </header>
+
+    <div class="mt-8">
+      <Prose>
+        <Content />
+      </Prose>
+    </div>
+
+    <p class="text-ink-muted mt-12 text-sm">
+      <a href="/projects" class="no-underline hover:underline">← All projects</a>
+    </p>
+  </article>
+</BaseLayout>

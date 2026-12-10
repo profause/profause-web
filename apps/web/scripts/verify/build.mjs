@@ -1,0 +1,164 @@
+/**
+ * Built-output verification (P2-05, P2-06, P2-08).
+ *
+ * Usage: node apps/web/scripts/verify/build.mjs [distDir] [contentDir]
+ *
+ * Checks the artifacts, not the source: what was built must match what the content
+ * files say is publishable, and what it says about itself must be consistent.
+ *
+ *   1. every non-draft entry has a page, and no draft entry has one;
+ *   2. draft titles appear on no index page;
+ *   3. article tables of contents only link to ids that exist in the page;
+ *   4. every page has a `<title>` and a description, and no two pages share either;
+ *   5. article pages carry the metadata the criterion asks for (date, author).
+ *
+ * The draft filter is exercised by the negative control in the Phase 2 report: with a
+ * temporary draft entry in the collection and the filter removed from
+ * `getStaticPaths`, check 1 fails and names the page that should not exist.
+ */
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join, relative } from 'node:path';
+
+const distDir = process.argv[2] ?? 'apps/web/dist';
+const contentDir = process.argv[3] ?? 'apps/web/src/content';
+
+let failures = 0;
+function check(name, ok, detail = '') {
+  if (!ok) {
+    failures += 1;
+  }
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail === '' ? '' : ` — ${detail}`}`);
+}
+
+function walk(dir, predicate = () => true) {
+  const found = [];
+  for (const entry of readdirSync(dir)) {
+    const path = join(dir, entry);
+    if (statSync(path).isDirectory()) {
+      found.push(...walk(path, predicate));
+    } else if (predicate(entry)) {
+      found.push(path);
+    }
+  }
+  return found;
+}
+
+/** `draft: true`, `draft: false` and "absent" (schema default is true) from frontmatter. */
+function readEntries(collection) {
+  const dir = join(contentDir, collection);
+  const files = walk(dir, (name) => name.endsWith('.md') || name.endsWith('.mdx'));
+  return files.map((file) => {
+    const text = readFileSync(file, 'utf8');
+    const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] ?? '';
+    const draftMatch = /^\s*draft:\s*(true|false)\s*$/m.exec(frontmatter);
+    const titleMatch = /^\s*title:\s*['"]?(.+?)['"]?\s*$/m.exec(frontmatter);
+    const id = relative(dir, file).replace(/\.(md|mdx)$/, '');
+    return {
+      id,
+      file: relative(process.cwd(), file),
+      // Absent means draft: the schema defaults `draft` to true, so a file that
+      // forgets the field must not be treated as published here either.
+      draft: draftMatch === null ? true : draftMatch[1] === 'true',
+      title: titleMatch?.[1] ?? '',
+    };
+  });
+}
+
+const PAGES = {
+  blog: 'blog',
+  projects: 'projects',
+};
+const builtPages = walk(distDir, (name) => name === 'index.html' || name === '404.html').map(
+  (path) => relative(distDir, path),
+);
+const indexHtml = new Map(
+  builtPages.map((page) => [page, readFileSync(join(distDir, page), 'utf8')]),
+);
+
+console.log(`${builtPages.length} built pages, ${contentDir} as the content source\n`);
+
+// 1. Draft fidelity, both directions.
+for (const [collection, route] of Object.entries(PAGES)) {
+  const entries = readEntries(collection);
+  const published = entries.filter((entry) => !entry.draft);
+  const drafts = entries.filter((entry) => entry.draft);
+  const builtIds = builtPages
+    .filter((page) => page.startsWith(`${route}/`) && page !== `${route}/index.html`)
+    .map((page) => page.slice(route.length + 1).replace(/\/index\.html$/, ''));
+
+  check(
+    `${collection}: every published entry has a page (${published.length})`,
+    published.length > 0 && published.every((entry) => builtIds.includes(entry.id)),
+    `built: ${builtIds.join(', ') || 'none'}`,
+  );
+  check(
+    `${collection}: no draft entry has a page`,
+    drafts.every((entry) => !builtIds.includes(entry.id)),
+    drafts.length === 0 ? 'no drafts present to test with' : `drafts: ${drafts.map((entry) => entry.id).join(', ')}`,
+  );
+
+  // 2. Draft titles must not leak into a listing.
+  const listingHtml = indexHtml.get(`${route}/index.html`) ?? '';
+  const leaked = drafts.filter((entry) => entry.title !== '' && listingHtml.includes(entry.title));
+  check(`${collection}: no draft title appears on the index`, leaked.length === 0, leaked.map((entry) => entry.title).join(', '));
+}
+
+// 3. TOC anchors resolve.
+const articlePages = builtPages.filter(
+  (page) => page.startsWith('blog/') && page !== 'blog/index.html',
+);
+let tocLinksChecked = 0;
+for (const page of articlePages) {
+  const html = indexHtml.get(page) ?? '';
+  const tocSection = /id="toc-heading"([\s\S]*?)<\/nav>/.exec(html)?.[1] ?? '';
+  const hrefs = [...tocSection.matchAll(/href="#([^"]+)"/g)].map((match) => match[1]);
+  const missing = hrefs.filter((slug) => !html.includes(`id="${slug}"`));
+  tocLinksChecked += hrefs.length;
+  check(`${page}: every TOC link has a target (${hrefs.length})`, hrefs.length > 0 && missing.length === 0, missing.join(', '));
+}
+check('at least one TOC was parsed (a pass here must not mean zero links)', tocLinksChecked > 0, `${tocLinksChecked} links`);
+
+// 4. Unique title and description per page.
+const titles = new Map();
+const descriptions = new Map();
+for (const page of builtPages) {
+  const html = indexHtml.get(page) ?? '';
+  const title = /<title>([\s\S]*?)<\/title>/.exec(html)?.[1] ?? '';
+  const description = /<meta name="description" content="([\s\S]*?)"/.exec(html)?.[1] ?? '';
+  if (title === '') {
+    check(`${page}: has a <title>`, false);
+  }
+  if (description === '') {
+    check(`${page}: has a meta description`, false);
+  }
+  titles.set(title, [...(titles.get(title) ?? []), page]);
+  descriptions.set(description, [...(descriptions.get(description) ?? []), page]);
+}
+const duplicateTitles = [...titles].filter(([title, pages]) => title !== '' && pages.length > 1);
+const duplicateDescriptions = [...descriptions].filter(
+  ([description, pages]) => description !== '' && pages.length > 1,
+);
+check('every page has a unique title', duplicateTitles.length === 0, duplicateTitles.map(([title, pages]) => `"${title}" on ${pages.join(' + ')}`).join('; '));
+check(
+  'every page has a unique description',
+  duplicateDescriptions.length === 0,
+  duplicateDescriptions.map(([description, pages]) => `"${description.slice(0, 40)}…" on ${pages.join(' + ')}`).join('; '),
+);
+
+// 5. Article metadata.
+for (const page of articlePages) {
+  const html = indexHtml.get(page) ?? '';
+  const hasDate = /<time datetime="\d{4}-\d{2}-\d{2}"/.test(html);
+  const hasAuthor = /<span>profause<\/span>/.test(html);
+  const hasReadingTime = /\d+ min read/.test(html);
+  check(`${page}: date, author and reading time are present`, hasDate && hasAuthor && hasReadingTime, `date=${hasDate} author=${hasAuthor} reading=${hasReadingTime}`);
+}
+
+console.log(
+  failures === 0
+    ? '\nall built-output checks passed'
+    : `\n${failures} built-output check(s) failed`,
+);
+if (failures > 0) {
+  process.exitCode = 1;
+}
