@@ -110,6 +110,30 @@ describe('news item schema', () => {
     );
   });
 
+  it('accepts an http(s) or site-relative cover and rejects every other form', () => {
+    const accepted = [
+      'https://firebasestorage.googleapis.com/v0/b/x/o/news%2Fcovers%2Fnews_001%2Fcover.png?alt=media',
+      '/covers/news_001/cover.png',
+    ];
+    const rejected = [
+      '//evil.test/cover.png',
+      'javascript:alert(1)',
+      'data:image/png;base64,AAAA',
+      'ftp://example.test/cover.png',
+      '',
+      '   ',
+    ];
+
+    for (const coverImage of accepted) {
+      expect(newsItemSchema.safeParse({ ...pendingItem, coverImage }).success).toBe(true);
+    }
+    for (const coverImage of rejected) {
+      expect(newsItemSchema.safeParse({ ...pendingItem, coverImage }).success).toBe(false);
+    }
+    // Optional: an item without a cover is still valid, so ingestion never has to set one.
+    expect(newsItemSchema.safeParse(pendingItem).success).toBe(true);
+  });
+
   it('strips unknown keys instead of accepting them', () => {
     const parsed = newsItemSchema.parse({ ...pendingItem, injected: 'value' });
     expect(Object.keys(parsed)).not.toContain('injected');

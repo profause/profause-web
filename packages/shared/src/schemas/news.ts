@@ -10,6 +10,22 @@ export const isoDateTimeSchema = z.iso.datetime({ offset: true });
  */
 export const httpUrlSchema = z.url({ protocol: /^https?$/i });
 
+/**
+ * A cover image reference: an absolute `http(s)` URL (a Storage download URL) or a
+ * site-relative path. The same narrowing as the blog cover (docs/ARCHITECTURE.md §5),
+ * and for the same reason: `//host/path` is a protocol-relative URL, not a path on this
+ * site, so it is rejected rather than resolved against whatever host renders it.
+ */
+export const coverImageSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .refine(
+    (value) =>
+      value.startsWith('/') ? !value.startsWith('//') : httpUrlSchema.safeParse(value).success,
+    'expected a site-relative path (/…) or an http(s) URL',
+  );
+
 export const newsStatuses = [
   'pending_review',
   'approved',
@@ -53,6 +69,8 @@ export const newsItemBaseSchema = z.object({
   /** Required by the refinement below once status === "published". */
   slug: z.string().min(1).optional(),
   summary: z.string().trim().min(1).max(500).optional(),
+  /** Editor-set cover image; the editorial action sets it, ingestion never does. */
+  coverImage: coverImageSchema.optional(),
   reviewedAt: isoDateTimeSchema.optional(),
   reviewedBy: z.string().min(1).optional(),
   updatedAt: isoDateTimeSchema.optional(),

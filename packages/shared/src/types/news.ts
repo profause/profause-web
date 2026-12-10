@@ -42,6 +42,8 @@ export interface NewsItem {
   slug?: string | undefined;
   /** Editor-written, overrides description in the UI. */
   summary?: string | undefined;
+  /** Editor-set cover image: a site-relative path or an http(s) URL (docs/ARCHITECTURE.md §5). */
+  coverImage?: string | undefined;
   reviewedAt?: string | undefined;
   /** Admin uid. */
   reviewedBy?: string | undefined;
