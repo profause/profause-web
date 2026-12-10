@@ -26,12 +26,78 @@ export const CODE_WORDS_PER_MINUTE = 700;
 // the fix if that stops being true.
 
 /**
- * A fenced code block: ``` or ~~~, both of which MDX renders as code. A four-space
- * indented code block and an unclosed fence are counted as prose — this measures an
- * article for a badge, it is not a Markdown parser, and guessing would put a number
- * on the page that the source does not support.
+ * The line that can open a fence: optional indentation, then three or more backticks or
+ * tildes, then an optional info string. Group 1 is the fence run, group 2 the rest of the
+ * line — which a *closing* fence must leave empty.
  */
-const FENCED_CODE = /^(?:```|~~~)[\s\S]*?^(?:```|~~~)/gm;
+const OPENS_FENCE = /^[ \t]*(`{3,}|~{3,})(.*)$/;
+
+interface OpenFence {
+  char: string;
+  length: number;
+}
+
+/**
+ * Split a body into its prose and its fenced code, deciding fences the way the renderer
+ * does rather than with one paired pattern.
+ *
+ * The rule, and the reason a regex is the wrong instrument: an opener closes on a line
+ * carrying the **same character**, **at least as long**, and **nothing after it but
+ * whitespace**; if no line qualifies, the block runs to the end of the document. A single
+ * pattern with a backreference gets the first clause and loses the third; the
+ * character-class pair this module used before (`^(?:```|~~~)…^(?:```|~~~)`) got all
+ * three wrong. Measured on a 1000-word probe, four shapes counted code as prose at 220
+ * wpm instead of 700:
+ *
+ * - a `~~~` line *inside* a backtick block closed it, so the rest of the listing spilled
+ *   into the prose count (the renderer keeps it in the same `<pre>`: a tilde fence does
+ *   not close a backtick fence);
+ * - a four-backtick block, whose three-backtick lines are content, paired with the nested
+ *   fence and spilled the same way;
+ * - a fence indented inside a list item was not a fence at all, so it was never found;
+ * - an unclosed fence stopped being code at the last line rather than running on.
+ *
+ * The three clauses are separate for a reason: each one is pinned by a row in
+ * `reading-time.test.ts` and by the control that removes it, so a future "simplification"
+ * into one pattern fails a named test instead of quietly moving a badge.
+ *
+ * One shape stays out of scope and one is out of reach: a four-space indented code block
+ * is prose to this counter, and a fence inside a blockquote (`> ```) is not seen, because
+ * its line starts with `>`. This is not a Markdown parser — but it follows the renderer's
+ * fence rules, so the badge describes the document a reader actually gets.
+ */
+export function splitFencedCode(body: string): { prose: string; code: string } {
+  const prose: string[] = [];
+  const code: string[] = [];
+  let open: OpenFence | undefined;
+
+  for (const line of body.split('\n')) {
+    const fence = OPENS_FENCE.exec(line);
+    const run = fence?.[1];
+    const rest = fence?.[2] ?? '';
+
+    if (open === undefined) {
+      if (run === undefined) {
+        prose.push(line);
+        continue;
+      }
+
+      open = { char: run.charAt(0), length: run.length };
+      code.push(line);
+      continue;
+    }
+
+    code.push(line);
+
+    // The three clauses, in the order they can fail: same character, at least as long,
+    // and nothing after the fence on the line.
+    if (run !== undefined && run.charAt(0) === open.char && run.length >= open.length && rest.trim() === '') {
+      open = undefined;
+    }
+  }
+
+  return { prose: prose.join('\n'), code: code.join('\n') };
+}
 
 function countWords(text: string): number {
   const words = text.trim().split(/\s+/).filter((word) => word.length > 0);
@@ -43,9 +109,9 @@ function countWords(text: string): number {
 export function readingTimeMinutes(body?: string | undefined): number {
   if (body === undefined) return 1;
 
-  const codeBlocks = body.match(FENCED_CODE) ?? [];
-  const codeWords = codeBlocks.reduce((total, block) => total + countWords(block), 0);
-  const proseWords = countWords(body.replace(FENCED_CODE, ' '));
+  const { prose, code } = splitFencedCode(body);
+  const codeWords = countWords(code);
+  const proseWords = countWords(prose);
   const seconds = (proseWords / WORDS_PER_MINUTE) * 60 + (codeWords / CODE_WORDS_PER_MINUTE) * 60;
 
   return Math.max(1, Math.ceil(seconds / 60));
