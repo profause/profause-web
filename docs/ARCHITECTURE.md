@@ -53,6 +53,8 @@ Do not build a second article store in Firestore, and do not write editorial rec
 
 These are the interfaces Agents 3, 4 and 5 integrate against. TypeScript is the source of truth; a matching zod schema is required for every runtime boundary (Firestore docs, HTTP handlers, scheduled jobs, build scripts). Changes require lead approval and a note in the phase report.
 
+**Optional properties are declared `T | undefined` in the implementation** (e.g. `slug?: string | undefined`) even though this block writes them as `slug?: string`. Every workspace compiles with `exactOptionalPropertyTypes: true`, zod's parse output types an optional key as `T | undefined`, and Firestore returns absent fields as `undefined`. Declaring it keeps `newsItemSchema.parse(...)` assignable to `NewsItem`, which the Phase 4 repository layer relies on; without it `tsc` reports TS2375. This is a type-level clarification, not a change to the contract's meaning.
+
 ```ts
 export type NewsStatus = "pending_review" | "approved" | "rejected" | "published";
 
@@ -169,6 +171,13 @@ Default: the news pages are generated from a build-time snapshot of `published` 
 **Status:** accepted.
 npm workspaces (`apps/*`, `packages/*`) with one lockfile at the root. `packages/shared` builds to `dist/` with type declarations and an `exports` map. Cloud Functions are bundled with esbuild to a single `lib/index.js` so that workspace hoisting and deploy size cannot break deployment; `firebase.json` predeploy runs the build. `pnpm` is installed on the host but is not used.
 
+**Deployable Functions manifest (measured constraint).** `apps/functions/package.json` names **no** workspace package in any dependency field, not even `devDependencies`: upload runs `npm install --omit=dev` in a copy of that directory, and npm still resolves the full tree including dev dependencies, so `@profause-web/shared: "*"` 404s against the registry and fails the deploy. `firebase-functions` is the only runtime dependency; `zod` and the shared contracts are `devDependencies`/workspace packages that esbuild inlines into `lib/index.js` at predeploy time. Phase 5 may `import` the shared contracts in Functions source — the bundle inlines them — but must never add them to the manifest. `apps/functions/src/deploy.test.ts` pins this.
+
 ### ADR-004 — Administrator authorization
 **Status:** accepted.
 One Firebase Auth project; administrators hold the custom claim `admin: true`, set by a documented script/console step (never by a client). Security rules and Functions check the claim. Optional allow-list of admin emails in Functions env is for bootstrapping only.
+
+### ADR-005 — URL convention: clean URLs, no trailing slash
+**Status:** accepted (2026-12-10).
+Hosting serves `cleanUrls: true` with `trailingSlash: false`, so the public URL of a route is `/about`, never `/about/`. Astro is configured to match: `trailingSlash: 'never'` with `build: { format: 'file' }`, which emits `about.html` rather than `about/index.html`. With Astro's defaults every internal link would be canonicalised with a trailing slash that hosting then 301s away, so Phase 2's "no broken navigation links" criterion would only hold through a redirect per link. Measured on a probe tree in the hosting emulator: `/`, `/probe`, `/probe/nested` → 200 first hop; `/probe.html`, `/probe/`, `/probe/nested/` → 301 to the clean URL; each 301 resolves to 200 in one hop (no loop). Any future route that needs its own URL convention must keep that pair in agreement.
+**Hosting emulator port:** `firebase.json` sets `hosting.port: 5050` because macOS AirPlay Receiver listens on 5000, which makes the default emulator port unusable on the owner's machine.

@@ -33,7 +33,7 @@ Gate to Phase 2: all nine tasks accepted and `npm run verify` green on the branc
 
 **P1-01 Monorepo scaffold**
 Create npm workspaces `apps/*`, `packages/*`; `apps/web`, `apps/functions`, `packages/shared`; root `tsconfig.base.json` (strict), `.gitignore` (node_modules, dist, .env*, .astro, .cache, lib, coverage), `.nvmrc`, `engines`, root scripts that fan out to workspaces.
-*AC:* `npm ci` from a clean clone exits 0; `npm ls -ws --depth 0` lists the three workspaces; no `.env` or secret file is tracked (`git ls-files | rg '\.env'` shows only `.env.example`).
+*AC:* `npm ci` from a clean clone exits 0; `npm ls -ws --depth 0` lists the three workspaces; no `.env` or secret file is tracked (`git ls-files | grep '\.env'` shows only `.env.example`).
 
 **P1-02 Astro + TypeScript + Tailwind**
 Astro app in `apps/web` with `output: 'static'`, strict TS inheritance, Tailwind via its first-party Vite plugin, one placeholder page, a base layout.
@@ -49,7 +49,7 @@ Prettier, ESLint (flat config, typescript-eslint), `astro check`, Vitest for `ap
 
 **P1-05 Firebase browser SDK init**
 `apps/web/src/lib/firebase/client.ts`: lazy singleton over validated env; no Admin SDK, no hardcoded config, no top-level side effects that break static build.
-*AC:* `rg -n 'firebase-admin' apps/web` returns nothing; `npm -w apps/web run build` passes with env present and fails with a named missing var; a Vitest test asserts the singleton is created once.
+*AC:* `grep -rn 'firebase-admin' apps/web` returns nothing; `npm -w apps/web run build` passes with env present and fails with a named missing var; a Vitest test asserts the singleton is created once.
 
 **P1-06 `packages/shared` contracts**
 Implement the types and zod schemas from `docs/ARCHITECTURE.md` §5 (NewsItem, NewsSource, ReviewEvent, NewsStatus, NewsCategory, AdminClaims), build to `dist/` with declarations and an `exports` map, plus schema tests.
@@ -57,7 +57,7 @@ Implement the types and zod schemas from `docs/ARCHITECTURE.md` §5 (NewsItem, N
 
 **P1-07 Cloud Functions skeleton**
 `apps/functions` with `firebase-functions` v2, a `health` HTTPS function, shared logging helper, esbuild bundle to `lib/index.js`, eslint + one unit test.
-*AC:* `npm -w apps/functions run build` emits `lib/index.js`; `npm -w apps/functions test` passes; the bundle contains no service-account material (`rg -i 'private_key' apps/functions/lib` empty); the function is exported from `src/index.ts` and listed by `firebase functions:list --project <emulator/placeholder>` or justified if that needs a real project.
+*AC:* `npm -w apps/functions run build` emits `lib/index.js`; `npm -w apps/functions test` passes; the bundle contains no service-account material (`grep -ri 'private_key' apps/functions/lib` empty); the function is exported from `src/index.ts` and listed by `firebase functions:list --project <emulator/placeholder>` or justified if that needs a real project.
 
 **P1-08 Firebase project configuration files**
 `firebase.json` (hosting target `apps/web/dist`, functions source, emulators for auth/firestore/functions/storage), `firestore.indexes.json` (empty but valid), placeholder rules files that deny by default, `.firebaserc.example` with `profause-web-dev`.
