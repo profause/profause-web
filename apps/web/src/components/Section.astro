@@ -1,0 +1,41 @@
+---
+/**
+ * A titled page section (P2-03…P2-07): heading, optional "all" link, and the
+ * content or an explicit empty state. The empty state is part of the component so a
+ * section can never render a heading followed by nothing.
+ */
+interface Props {
+  title: string;
+  /** Optional link that shows the full collection. */
+  href?: string;
+  linkLabel?: string;
+  /** Shown when the section has no items. */
+  empty?: string;
+  isEmpty?: boolean;
+  id?: string;
+}
+
+const { title, href, linkLabel = 'All', empty, isEmpty = false, id } = Astro.props;
+---
+
+<section id={id} class="mt-12 first:mt-0" aria-labelledby={id ? `${id}-heading` : undefined}>
+  <div class="border-border mb-4 flex flex-wrap items-baseline justify-between gap-2 border-b pb-2">
+    <h2 id={id ? `${id}-heading` : undefined} class="text-xl font-semibold tracking-tight">
+      {title}
+    </h2>
+    {
+      href !== undefined && (
+        <a href={href} class="text-sm no-underline hover:underline">
+          {linkLabel}
+        </a>
+      )
+    }
+  </div>
+  {
+    isEmpty ? (
+      <p class="text-ink-muted max-w-prose text-sm">{empty ?? 'Nothing here yet.'}</p>
+    ) : (
+      <slot />
+    )
+  }
+</section>
