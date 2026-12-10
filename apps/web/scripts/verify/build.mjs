@@ -688,10 +688,11 @@ check(
   const relativeToDist = (file) => relative(distDir, file).replaceAll('\\', '/');
 
   // The route, as a path prefix rather than one file: `dist/admin/index.html` is the
-  // shape today, but a nested page or a chunk under it is the same defect.
+  // shape today, but a nested page, a sibling file route (`dist/admin.html`, which is what
+  // `pages/admin.astro` writes) or a chunk under it is the same defect.
   const adminPaths = emittedFiles
     .map(relativeToDist)
-    .filter((path) => path === 'admin' || path.startsWith('admin/'));
+    .filter((path) => /^admin(\.html)?$/.test(path) || path.startsWith('admin/'));
   check(
     'no dist/admin path',
     adminPaths.length === 0,
@@ -723,7 +724,7 @@ check(
   const inlineCensus = new Map();
   const exemptCensus = new Map();
   const externalScripts = [];
-  for (const file of emittedFiles.filter((name) => name.endsWith('.js'))) {
+  for (const file of emittedFiles.filter((name) => /\.m?js$/.test(name))) {
     const body = readFileSync(file, 'utf8');
     // An empty file is not a body the scan could have read, and counting it as one is
     // how a scan passes over nothing. An emptied inline body is the same shape: a
@@ -733,7 +734,9 @@ check(
   }
   for (const file of emittedFiles.filter((name) => name.endsWith('.html'))) {
     const html = readFileSync(file, 'utf8');
-    for (const [, attrs, body] of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)) {
+    for (const [, attrs, body] of html.matchAll(
+      /<script\b((?:[^>"']|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/script>/g,
+    )) {
       // A script loaded from elsewhere is scanned by nobody here: its body is empty and
       // the file it names is not in `dist`. It is collected for the origin check below
       // instead of being counted as a second copy of the `.js` sweep.
