@@ -37,8 +37,8 @@ way down:
   timestamp, never edited or deleted. The operator is only what the writing process declared,
   not a checked identity: the actor fields are plain strings and the site has no sign-in to
   check them against, so the history is an audit trail rather than proof of identity. A hand
-  edit in the Console writes no event at all, which is the first reason it is the documented
-  fallback rather than the normal path.
+  edit in the Console appends no event of its own, which is the first reason it is the
+  documented fallback rather than the normal path.
 - Security rules deny every client write. The browser holds no credentials and there is no
   editorial surface to reach, so reviewing is not something the site can do: an editorial
   change arrives out of band, either a write made with Admin SDK credentials on the owner's
