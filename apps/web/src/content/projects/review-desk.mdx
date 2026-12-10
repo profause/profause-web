@@ -37,9 +37,11 @@ much easier to fix.
 
 ## Review
 
-New items land in `pending_review` and stay there. The queue shows status, source, category and
-source health; each action writes an append-only review event recording who did it and what it
-changed, and publishing requires a slug. Review runs from the owner's machine and never from a
-page on the site — the site has no sign-in, every client write is denied by the rules — so the
+New items land in `pending_review` and stay there. Nothing on the site lists them or changes them:
+review runs out of band, with Admin SDK credentials rather than through a page on the site, because
+the site has no sign-in and the rules deny every client write. A review action appends an append-only
+review event — a hand edit in the Firebase Console writes none — and its actor fields are declared by
+whoever wrote it rather than checked by the site, so the history holds what an operator called
+themselves, not a verified identity. An editorial publish produces no URL without a slug. The
 invariants sit in the schema and in the rules rather than in a page, and the transitions between
 statuses are the part whose tests are still to come.
